@@ -158,7 +158,7 @@ jobs:
           # الجودة بتتحسب بالعرض أو الارتفاع (أيهما يحقق المستوى): الأفلام السينمائية عرضها 1920 وارتفاعها أقل من 1080
           # فكانت بتطلع 360 و720 بس. الجودات: 360 / 480 / 720 / 1080 (no 1440 or 4K, by design)
           QS=""
-          for pair in 144:256 240:426 360:640 480:854 720:1280 1080:1920; do
+          for pair in 144:256 240:426 360:640 480:854 720:1280 1080:1920 2160:3840; do
             q="${pair%%:*}"; w="${pair##*:}"
             if [ "$H" -ge "$q" ] || [ "$W" -ge $((w - 64)) ]; then QS="$QS $q"; fi
           done
@@ -260,29 +260,22 @@ jobs:
           fi
           SMALL=""; for q in $QS; do case "$q" in 144|240|360|480|720) SMALL="$SMALL $q" ;; esac; done
           NS=$(echo $SMALL | wc -w)
-          if [ "$NS" -ge 2 ] && [ "${SEGDONE:-0}" != 1 ]; then
-            FC="[0:v:0]split=$NS"; i=0; for q in $SMALL; do FC="$FC[s$i]"; i=$((i+1)); done; FC="$FC"
-            i=0; ARGS=(); for q in $SMALL; do FC="$FC;[s$i]$(sf "$q")[v$i]"; ARGS+=(-map "[v$i]" -map 0:a:0? -sn -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "work/$VID-$q.mp4"); i=$((i+1)); done
-            echo "fast path: one decode for:$SMALL"
-            if ffmpeg -nostdin -loglevel error -y -i work/src.bin -filter_complex "$FC" "${ARGS[@]}"; then
-              for q in $SMALL; do fast_ok "work/$VID-$q.mp4" || { echo "quality $q mismatch, will re-encode"; rm -f "work/$VID-$q.mp4"; }; done
-            else echo "single-pass failed, falling back to per-quality encode"; for q in $SMALL; do rm -f "work/$VID-$q.mp4"; done; fi
-          fi
-          for q in $QS; do
-            [ "$q" = 1080 ] && [ "${PAR1080:-0}" = 1 ] && continue
+          encq() {
+            local q="$1" out S DUR BR
+            [ "$q" = 1080 ] && [ "${PAR1080:-0}" = 1 ] && return 0
             out="work/$VID-$q.mp4"
             if [ -s "$out" ]; then echo "$q already produced (fast path)"
             elif [ "$q" = "1080" ] && [ "${FIT1080:-0}" = 1 ] && [ "${SRC_DUR:-0}" -gt 0 ]; then
               BR=$(( (1850000000 * 8 / SRC_DUR) - 160000 )); [ "$BR" -ge 300000 ] || BR=300000; [ "$BR" -le 8000000 ] || BR=8000000
               ffmpeg -nostdin -loglevel error -y -i work/src.bin -vf "$(sf "$q")" -c:v libx264 -preset veryfast -b:v "$BR" -maxrate "$BR" -bufsize "$((BR*2))" -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "$out" \
-                || { echo "quality $q failed, skipped"; rm -f "$out"; continue; }
+                || { echo "quality $q failed, skipped"; rm -f "$out"; touch "work/.failed-$q"; return 0; }
             elif [ "$q" = "2160" ]; then
               ffmpeg -nostdin -loglevel error -y -i work/src.bin -c:v copy -c:a aac -b:a 160k -movflags +faststart "$out" \
                 || ffmpeg -nostdin -loglevel error -y -i work/src.bin -vf "$(sf "$q")" -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "$out" \
-                || { echo "quality $q failed, skipped"; rm -f "$out"; continue; }
+                || { echo "quality $q failed, skipped"; rm -f "$out"; touch "work/.failed-$q"; return 0; }
             else
               ffmpeg -nostdin -loglevel error -y -i work/src.bin -vf "$(sf "$q")" -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "$out" \
-                || { echo "quality $q failed, skipped"; rm -f "$out"; continue; }
+                || { echo "quality $q failed, skipped"; rm -f "$out"; touch "work/.failed-$q"; return 0; }
             fi
             S="$(stat -c %s "$out")"
             if [ "$S" -gt 2000000000 ]; then
@@ -297,7 +290,28 @@ jobs:
               S="$(stat -c %s "$out")"
               if [ "$S" -gt 2147483648 ]; then echo "$q still larger than 2GB, skipped"; rm -f "$out"; fi
             fi
-          done
+          
+          }
+          fastsmall() {
+            FC="[0:v:0]split=$NS"; i=0; for q in $SMALL; do FC="$FC[s$i]"; i=$((i+1)); done; FC="$FC"
+            i=0; ARGS=(); for q in $SMALL; do FC="$FC;[s$i]$(sf "$q")[v$i]"; ARGS+=(-map "[v$i]" -map 0:a:0? -sn -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "work/$VID-$q.mp4"); i=$((i+1)); done
+            echo "fast path: one decode for:$SMALL"
+            if ffmpeg -nostdin -loglevel error -y -i work/src.bin -filter_complex "$FC" "${ARGS[@]}"; then
+              for q in $SMALL; do fast_ok "work/$VID-$q.mp4" || { echo "quality $q mismatch, will re-encode"; rm -f "work/$VID-$q.mp4"; }; done
+            else echo "single-pass failed, falling back to per-quality encode"; for q in $SMALL; do rm -f "work/$VID-$q.mp4"; done; fi
+          }
+          PL=""; FSP=""
+          if [ "$NS" -ge 2 ] && [ "${SEGDONE:-0}" != 1 ]; then
+            fastsmall & FSP=$!
+            for q in $QS; do case " $SMALL " in *" $q "*) ;; *) PL="$PL $q" ;; esac; done
+          else PL="$QS"; fi
+          echo "T_RUNGS_START $(date -u +%H:%M:%S) parallel:$PL small-group:${FSP:+yes}"
+          EP=(); for q in $PL; do encq "$q" & EP+=($!); done
+          for pid in "${EP[@]:-}"; do [ -n "$pid" ] && { wait "$pid" || true; }; done
+          [ -n "$FSP" ] && { wait "$FSP" || true; }
+          # retry sequentially anything that is still missing (only if it did not already fail on its own)
+          for q in $QS; do [ -s "work/$VID-$q.mp4" ] || [ -e "work/.failed-$q" ] || [ "${PAR1080:-0}" = 1 -a "$q" = 1080 ] || encq "$q" || true; done
+          echo "T_RUNGS_DONE $(date -u +%H:%M:%S)"
           if [ "${PAR1080:-0}" = 1 ]; then
             echo "T_WAIT_PART $(date -u +%H:%M:%S)"
             got1080=0; w0=$(date +%s)

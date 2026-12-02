@@ -47,6 +47,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          _mask() { while IFS= read -r _m; do [ -n "$_m" ] || continue; echo "::add-mask::$_m"; _h="$(printf '%s' "$_m" | sed -E 's#^[a-z]+://([^/:?]+).*#\1#')"; [ "$_h" != "$_m" ] && echo "::add-mask::$_h"; done; }
+          { printf '%s\n' "${URL:-}"; printf '%s\n' "${SOURCES:-}"; printf '%s\n' "${REFERER:-}"; } | _mask
           printf '%s' "$VID" | grep -Eq '^[a-z0-9]+$' || { echo "bad id"; exit 1; }
           printf '%s %s %s' "$IDX" "$START" "$LEN" | grep -Eq '^[0-9]+ [0-9]+ [0-9]+$' || { echo "bad numbers"; exit 1; }
           printf '%s' "$QUALS" | grep -Eq '^[0-9 ]+$' || { echo "bad qualities"; exit 1; }
@@ -55,6 +57,7 @@ jobs:
             URL="$(printf '%s\n' "$QL" | sed -n 1p)"
           fi
           [ -n "$URL" ] || { echo "no url"; exit 1; }
+          printf '%s\n' "$URL" | _mask
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq ffmpeg aria2 >/dev/null
           mkdir -p work; SRC=work/src.bin
