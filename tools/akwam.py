@@ -407,6 +407,32 @@ def take_generic(page_url, sig, sec):
     return "new"
 
 
+def preflight(c):
+    """كل تشغيلة بتفحص نفسها: القاعدة بتكتب؟ GitHub بيرد؟ المصدر شغال؟
+    أي حاجة واقعة بتتسجل والحراس بيكملوا باللي شغال بدل ما يقفوا."""
+    st = {}
+    if not (PROJ and TOK):
+        st["db"] = "no token"
+    else:
+        fs_set("config/akwam", {"beat": int(time.time() * 1000)})
+        st["db"] = "ok" if fs_get_fields("config/akwam").get("beat") else "read-back failed"
+    if GH and REPO:
+        try:
+            r = urllib.request.Request("https://api.github.com/repos/" + REPO,
+                                       headers={"Authorization": "Bearer " + GH, "Accept": "application/vnd.github+json"})
+            with urllib.request.urlopen(r, timeout=20) as f:
+                st["gh"] = "ok" if f.status == 200 else str(f.status)
+        except Exception as e:
+            st["gh"] = str(e)[:40]
+    else:
+        st["gh"] = "no token"
+    log("فحص ذاتي:", json.dumps(st, ensure_ascii=False))
+    if st.get("db") != "ok" and not DRY:
+        log("تحذير: القاعدة مش بتكتب — الكتالوج مش هيتمسك، فممكن يتكرر. مش هكمّل من غير كتالوج.")
+        return False
+    return True
+
+
 def main():
     c = cfg()
     if not c:
@@ -463,11 +489,14 @@ def main():
             for u in ids:
                 if total_new >= MAX_ITEMS:
                     break
-                info = item_info(u)
-                if not info:
-                    continue
-                if take(info, sec) == "new":
-                    total_new += 1
+                try:
+                    info = item_info(u)
+                    if not info:
+                        continue
+                    if take(info, sec) == "new":
+                        total_new += 1
+                except Exception as e:
+                    log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
                 time.sleep(0.5)
             if total_new >= MAX_ITEMS:
                 break
@@ -480,6 +509,9 @@ def main():
 
     if not on:
         log("الحارس واقف")
+        return 0
+    if not preflight(c):
+        cfg_set(lastAt=int(time.time() * 1000), lastNote="الكتالوج مش شغال — وقفت من غير ما أنزّل حاجة")
         return 0
     log("حارس الجديد" + ("" if akwam_src else " — مصدر متعلم: " + str(sig.get("host"))))
     total_new, seen = 0, 0
@@ -507,16 +539,19 @@ def main():
                 if total_new >= MAX_ITEMS:
                     break
                 seen += 1
-                info = item_info(u)
-                if not info:
-                    continue
-                if take(info, sec) == "new":
-                    total_new += 1
+                try:
+                    info = item_info(u)
+                    if not info:
+                        continue
+                    if take(info, sec) == "new":
+                        total_new += 1
+                except Exception as e:
+                    log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
                 time.sleep(0.5)
             if total_new >= MAX_ITEMS or page >= last:
                 break
     cfg_set(lastAt=int(time.time() * 1000), lastSeen=seen, lastAdded=total_new,
-            lastNote="" if total_new else "مفيش جديد")
+            lastNote="" if total_new else "مفيش جديد", health=int(time.time() * 1000))
     log("خلص، شاف %d وضاف %d" % (seen, total_new))
     return 0
 
