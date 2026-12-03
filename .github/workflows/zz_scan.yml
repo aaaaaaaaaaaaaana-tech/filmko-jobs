@@ -1,0 +1,42 @@
+name: zz-scan
+run-name: zz-scan refs
+on:
+  workflow_dispatch:
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: check references (booleans and paths only)
+        shell: bash
+        run: |
+          cat > scan.mjs <<'JS'
+          import { fsToken, fsClient, secretMap } from './tools/fs.mjs';
+          const { token, project } = await fsToken(process.env.FIREBASE_SA);
+          const fs = fsClient(token, project);
+          const NEEDLES = ['filmko-storage', 'filmko-group'];
+          const has = (s) => NEEDLES.some((n) => s.includes(n));
+          const base = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
+          const colls = await (await fetch(`${base}:listCollectionIds`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}' })).json();
+          console.log('collections', (colls.collectionIds || []).join(','));
+          for (const c of colls.collectionIds || []) {
+            let docs = []; try { docs = await fs.listDocs(c, 300); } catch { console.log('list failed', c); continue; }
+            for (const d of docs) {
+              const p = d.name.split('/documents/')[1];
+              let hit = has(JSON.stringify(d.fields || {}));
+              const m = secretMap(p.split('/').pop(), d, process.env.SEAL_KEY);
+              const mh = has(JSON.stringify(m));
+              const keys = Object.keys(m).filter((k) => has(String(m[k])));
+              if (hit || mh) console.log('REF', p, 'plain', hit, 'unsealed', mh, 'keys', keys.join(','));
+            }
+            console.log('scanned', c, docs.length);
+          }
+          const sj = (await fs.getDoc('secrets/jobsecrets'));
+          const mm = secretMap('jobsecrets', sj, process.env.SEAL_KEY);
+          console.log('jobsecrets keys', Object.keys(mm).join(','));
+          console.log('GITLAB_PROJECT set', !!mm.GITLAB_PROJECT, 'GITLAB_TOKEN set', !!mm.GITLAB_TOKEN);
+          JS
+          node scan.mjs
