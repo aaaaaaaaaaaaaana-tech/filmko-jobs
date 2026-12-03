@@ -17,27 +17,23 @@ jobs:
       - name: scan firestore for the Asad ids (paths only, no values)
         shell: bash
         run: |
-          cat > /tmp/scan.mjs <<'JS'
+          cat > scan.mjs <<'JS'
           import { fsToken, fsClient } from './tools/fs.mjs';
-          const IDS = ['mx7z5nhdkyh', 'mx7z5nhd2xfls'];
+          const ID = 'mx7z5nhdkyh', TID = 'mx7z5nhd2xfls';
           const { token, project } = await fsToken(process.env.FIREBASE_SA);
           const fs = fsClient(token, project);
-          const del = process.env.MODE === 'delete';
-          const hits = [];
-          for (const coll of ['titles', 'pjstatus', 'pqueue', 'prepjobs', 'vmirrors', 'vkeys', 'hub', 'queue', 'jobs']) {
-            let docs = [];
-            try { docs = await fs.listDocs(coll, 300); } catch (e) { console.log('list failed', coll, e.message.slice(0, 40)); continue; }
-            console.log('collection', coll, 'docs', docs.length);
-            for (const d of docs) {
-              const path = d.name.split('/documents/')[1];
-              const s = JSON.stringify(d.fields || {});
-              if (IDS.some((i) => path.includes(i) || s.includes(i))) {
-                const fields = Object.keys(d.fields || {}).filter((k) => JSON.stringify(d.fields[k]).includes(IDS[0]) || JSON.stringify(d.fields[k]).includes(IDS[1]));
-                console.log('HIT', path, 'fields:', fields.join(','), 'name:', d.fields?.name?.stringValue || d.fields?.title?.stringValue || '');
-                hits.push(path);
-              }
+          const d = await fs.getDoc('hub/pjobs');
+          const raw = d.fields.json.stringValue;
+          const j = JSON.parse(raw);
+          const walk = (o, p) => {
+            if (Array.isArray(o)) o.forEach((x, i) => walk(x, p + '[' + i + ']'));
+            else if (o && typeof o === 'object') {
+              const has = JSON.stringify(o).includes(ID) || JSON.stringify(o).includes(TID);
+              console.log(p, has ? 'MATCH' : '', 'keys:', Object.keys(o).slice(0, 12).join(','));
+              if (p.split('.').length < 4) for (const [k, v] of Object.entries(o)) walk(v, p + '.' + k);
             }
-          }
-          console.log('hits', hits.length);
+          };
+          walk(j, '$');
+          console.log('rawlen', raw.length);
           JS
-          cp /tmp/scan.mjs ./scan.mjs && node scan.mjs
+          node scan.mjs
