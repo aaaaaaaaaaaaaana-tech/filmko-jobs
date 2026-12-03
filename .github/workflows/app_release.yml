@@ -11,6 +11,7 @@ on:
       certSha256: { required: true }
       notesAr: { required: true }
       project2: { required: false, default: "" }
+      apkUrls: { required: false, default: "" }
 jobs:
   write:
     runs-on: ubuntu-latest
@@ -28,12 +29,15 @@ jobs:
           AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           BODY=$(jq -n --arg c "${{ inputs.latestCode }}" --arg n "${{ inputs.latestName }}" \
             --arg mc "${{ inputs.minCode }}" --arg u "${{ inputs.apkUrl }}" --arg h "${{ inputs.apkSha256 }}" \
-            --arg sz "${{ inputs.apkSize }}" --arg ct "${{ inputs.certSha256 }}" --arg nt "${{ inputs.notesAr }}" --arg at "$AT" '{
+            --arg sz "${{ inputs.apkSize }}" --arg ct "${{ inputs.certSha256 }}" --arg nt "${{ inputs.notesAr }}" --arg at "$AT" \
+            --arg au "${{ inputs.apkUrls }}" '{
             fields: {
               latestCode:{integerValue:$c}, latestName:{stringValue:$n}, minCode:{integerValue:$mc},
               apkUrl:{stringValue:$u}, apkSha256:{stringValue:$h}, apkSize:{integerValue:$sz},
-              certSha256:{stringValue:$ct}, notesAr:{stringValue:$nt}, at:{timestampValue:$at}}}')
+              certSha256:{stringValue:$ct}, notesAr:{stringValue:$nt}, at:{timestampValue:$at}}
+            } + (if ($au|length) > 0 then {apkUrls:{arrayValue:{values: ($au|split(",")|map({stringValue:.}))}}} else {} end)')
           MASK="updateMask.fieldPaths=latestCode&updateMask.fieldPaths=latestName&updateMask.fieldPaths=minCode&updateMask.fieldPaths=apkUrl&updateMask.fieldPaths=apkSha256&updateMask.fieldPaths=apkSize&updateMask.fieldPaths=certSha256&updateMask.fieldPaths=notesAr&updateMask.fieldPaths=at"
+          if [ -n "${{ inputs.apkUrls }}" ]; then MASK="$MASK&updateMask.fieldPaths=apkUrls"; fi
           for PR in "$PJS_PROJECT" "$P2"; do
             [ -n "$PR" ] || continue
             code=$(curl -sS -o /tmp/o.json -w '%{http_code}' -X PATCH -H "Authorization: Bearer $_PJS_TOK" -H "Content-Type: application/json" \
