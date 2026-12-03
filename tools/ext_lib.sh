@@ -102,27 +102,49 @@ _TG_WIN_N=0
 # A telegram target's credential is one bot token, a comma separated list, or a JSON array. N tokens
 # mean N separate 20-documents-a-minute buckets and N upload streams, and the manifest records which
 # bot owns each part so reads go back to the bot that can serve them.
-tg_tokens() { # cred -> one token per line
-  case "$1" in
-    \[*) printf '%s' "$1" | jq -r '.[]' ;;
-    *,*) printf '%s\n' "$1" | tr ',' '\n' ;;
-    *)   printf '%s\n' "$1" ;;
-  esac
+tg_tokens() { # cred -> one token per line, stable order, no blanks, no duplicates
+  { case "$1" in
+      \[*) printf '%s' "$1" | jq -r '.[]' ;;
+      *)    printf '%s\n' "$1" | tr ',;' '\n\n' ;;
+    esac; } | tr -d ' \r\t' | awk 'NF && !seen[$0]++'
+}
+
+# keep the playback worker's bot list equal to the bot list in use, so every part can be read back.
+# Needs CF_API_TOKEN (repo secret). Soft: a failure only warns, it never stops a publish. Never prints the token.
+cf_sync_bots() { # cred (bot token list)
+  [ -n "${CF_API_TOKEN:-}" ] || { echo "cf_sync_bots: no CF_API_TOKEN, worker bot list left as it is" >&2; return 0; }
+  local list acct code w="${CF_WORKER:-filmko-cron}"
+  list="$(tg_tokens "$1" | jq -R . | jq -sc .)"
+  [ "$list" != "[]" ] || return 0
+  acct="$(curl -sS --max-time 30 -H "Authorization: Bearer $CF_API_TOKEN" https://api.cloudflare.com/client/v4/accounts 2>/dev/null | jq -r '.result[0].id // empty')"
+  [ -n "$acct" ] || { echo "cf_sync_bots: cloudflare account not readable, skipped" >&2; return 0; }
+  code="$(jq -n --arg t "$list" '{name:"TG_BOTS",text:$t,type:"secret_text"}' \
+    | curl -sS --max-time 60 -o /dev/null -w '%{http_code}' -X PUT -H "Authorization: Bearer $CF_API_TOKEN" -H 'Content-Type: application/json' \
+      --data @- "https://api.cloudflare.com/client/v4/accounts/$acct/workers/scripts/$w/secrets" 2>/dev/null)"
+  if [ "$code" = 200 ]; then echo "cf_sync_bots: worker bot list set ($(printf '%s' "$list" | jq 'length') bots)" >&2
+  else echo "cf_sync_bots: worker secret update answered $code, not changed" >&2; fi
+  return 0
 }
 
 tg_doc() { # bot_token chat_id file name -> file_id on stdout
-  local tok="$1" chat="$2" f="$3" name="$4" now resp ok ra try
+  local tok="$1" chat="$2" f="$3" name="$4" now resp ok ra try ec
   for try in 1 2 3 4 5; do
+    # per-bot counter kept in a file: tg_doc runs inside $(...), so a shell variable would never survive
+    # the call. One file per token, so every bot has its own 18-a-minute window.
+    wf="${TMPDIR:-/tmp}/tgwin.$(printf '%s' "$tok" | sha256sum | cut -c1-16)"
     now="$(date +%s)"
-    if [ "$_TG_WIN_T0" = 0 ] || [ $((now - _TG_WIN_T0)) -ge 60 ]; then _TG_WIN_T0="$now"; _TG_WIN_N=0; fi
-    if [ "$_TG_WIN_N" -ge 18 ]; then
-      sleep $(( 61 - (now - _TG_WIN_T0) )); _TG_WIN_T0="$(date +%s)"; _TG_WIN_N=0
+    read -r _T0 _N 2>/dev/null < <(cat "$wf" 2>/dev/null) || { _T0=0; _N=0; }
+    if [ "$_T0" = 0 ] || [ $((now - _T0)) -ge 60 ]; then _T0="$now"; _N=0; fi
+    if [ "$_N" -ge 18 ]; then
+      sleep $(( 61 - (now - _T0) )); _T0="$(date +%s)"; _N=0
     fi
-    _TG_WIN_N=$((_TG_WIN_N + 1))
+    _N=$((_N + 1)); printf '%s %s\n' "$_T0" "$_N" > "$wf"
     resp="$(curl -sS --max-time 1800 -F "chat_id=$chat" -F "document=@$f;filename=$name" \
       "https://api.telegram.org/bot$tok/sendDocument" 2>/dev/null)" || resp=""
     ok="$(printf '%s' "$resp" | jq -r '.ok // false' 2>/dev/null)"
     if [ "$ok" = true ]; then printf '%s\n' "$(printf '%s' "$resp" | jq -r '.result.document.file_id')"; return 0; fi
+    ec="$(printf '%s' "$resp" | jq -r '.error_code // 0' 2>/dev/null)"
+    case "$ec" in 401|403|404) echo "telegram: bot refused (error $ec), not retrying on this bot" >&2; return 2 ;; esac
     ra="$(printf '%s' "$resp" | jq -r '.parameters.retry_after // 0' 2>/dev/null)"
     case "$ra" in ''|null|0) ra=5 ;; esac
     [ "$ra" -gt 120 ] 2>/dev/null && ra=120
@@ -292,15 +314,44 @@ PY
       fi
       tmpd="$(mktemp -d)" || return 1
       split -b 18874368 -d -a 3 "$f" "$tmpd/p." || { rm -rf "$tmpd"; echo "telegram: split failed" >&2; return 1; }
+      # one stream per live bot, each with its own 18/min counter (every stream is its own process, so
+      # _TG_WIN_* are private to it). Part n goes to live bot (n-1) mod L; with every bot alive that is
+      # bot (n-1) mod N. A bot that refuses a part (suspended, removed from the chat) is skipped for the
+      # rest of the run and its part goes to the next live bot. The manifest records the real bot per part.
+      local -a live=() allparts=()
+      local bj
+      for bj in $(seq 0 $((nb - 1))); do
+        if [ "$(curl -sS --max-time 20 "https://api.telegram.org/bot${toks[$bj]}/getMe" 2>/dev/null | jq -r '.ok // false' 2>/dev/null)" = true ]; then live+=("$bj")
+        else echo "telegram: bot $bj is not answering getMe, skipped for this upload" >&2; fi
+      done
+      [ "${#live[@]}" -ge 1 ] || { rm -rf "$tmpd"; echo "telegram: no live bot" >&2; return 1; }
+      for part in "$tmpd"/p.*; do allparts+=("$part"); done
+      local np="${#allparts[@]}" nl="${#live[@]}" li pj spids=()
+      for li in $(seq 0 $((nl - 1))); do
+        (
+          for pj in $(seq 0 $((np - 1))); do
+            [ $((pj % nl)) -eq "$li" ] || continue
+            local_try=0; got_fid=""; used=""
+            for local_try in $(seq 0 $((nl - 1))); do
+              cand="${live[$(( (li + local_try) % nl ))]}"
+              got_fid="$(tg_doc "${toks[$cand]}" "$base" "${allparts[$pj]}" "$(basename "$f").p$(printf '%03d' "$pj")")" && { used="$cand"; break; }
+              got_fid=""
+            done
+            [ -n "$got_fid" ] || { echo "telegram: part $((pj + 1)) failed on every live bot" >&2; exit 1; }
+            psha="$(sha256sum "${allparts[$pj]}" | awk '{print $1}')"
+            psz="$(stat -c%s "${allparts[$pj]}")"
+            printf '{"i":%s,"bot":%s,"file_id":"%s","size":%s,"sha256":"%s"}' "$((pj + 1))" "$used" "$got_fid" "$psz" "$psha" > "$tmpd/r.$(printf '%05d' "$pj")"
+          done
+        ) &
+        spids+=($!)
+      done
+      local sfail=0 sp
+      for sp in "${spids[@]}"; do wait "$sp" || sfail=1; done
+      [ "$sfail" = 0 ] || { rm -rf "$tmpd"; echo "telegram: part upload failed" >&2; return 1; }
       parts_json=""
-      for part in "$tmpd"/p.*; do
-        n=$((n + 1))
-        bi=$(( (n - 1) % nb ))
-        fid="$(tg_doc "${toks[$bi]}" "$base" "$part" "$(basename "$f").p$(printf '%03d' $((n - 1)))")" \
-          || { rm -rf "$tmpd"; echo "telegram: part $n upload failed on bot $bi" >&2; return 1; }
-        psha="$(sha256sum "$part" | awk '{print $1}')"
-        psz="$(stat -c%s "$part")"
-        parts_json="${parts_json:+$parts_json,}{\"i\":$n,\"bot\":$bi,\"file_id\":\"$fid\",\"size\":$psz,\"sha256\":\"$psha\"}"
+      for pj in $(seq 0 $((np - 1))); do
+        [ -s "$tmpd/r.$(printf '%05d' "$pj")" ] || { rm -rf "$tmpd"; echo "telegram: part $((pj + 1)) has no record" >&2; return 1; }
+        parts_json="${parts_json:+$parts_json,}$(cat "$tmpd/r.$(printf '%05d' "$pj")")"
       done
       whole="$(sha256sum "$f" | awk '{print $1}')"
       mf="$tmpd/$(basename "$f").tgmanifest.json"

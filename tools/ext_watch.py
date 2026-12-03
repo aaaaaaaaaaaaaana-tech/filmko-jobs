@@ -118,6 +118,24 @@ def sweep_orphans():
             if age > 180:
                 print("orphan", tg, f"{age:.0f} min old:", "DRY" if DRY else ("deleted" if gh("release", "delete", tg, "-R", REPO, "--cleanup-tag", "-y").returncode == 0 else "delete failed"))
     except Exception as e: print("orphan sweep skipped:", e)
+def sweep_worker_orphans():
+    """same sweep for the other accounts that take slices (WORKER_REPOS lines owner/repo=token)"""
+    import calendar
+    for line in (os.environ.get("WORKER_REPOS") or "").splitlines():
+        if "=" not in line: continue
+        wr, wt = [x.strip() for x in line.split("=", 1)]
+        if not wr or not wt or wr == REPO: continue
+        env = dict(os.environ, GH_TOKEN=wt)
+        try:
+            out = subprocess.run(["gh", "release", "list", "-R", wr, "-L", "100", "--json", "tagName,createdAt"], capture_output=True, text=True, env=env).stdout or "[]"
+            for r in json.loads(out):
+                tg = r.get("tagName", "")
+                if not tg.startswith("part-"): continue
+                ts = r.get("createdAt", ""); age = (time.time() - calendar.timegm(time.strptime(ts, "%Y-%m-%dT%H:%M:%SZ"))) / 60 if ts else 999
+                if age > 180:
+                    ok = DRY or subprocess.run(["gh", "release", "delete", tg, "-R", wr, "--cleanup-tag", "-y"], capture_output=True, text=True, env=env).returncode == 0
+                    print("orphan on worker account", tg, f"{age:.0f} min old:", "DRY" if DRY else ("deleted" if ok else "delete failed"))
+        except Exception as e: print("worker orphan sweep skipped:", type(e).__name__)
 def finalize_series():
     """series title stays unpublished until an episode has links; once one does (publish_ext wrote it), publish the title (auto jobs only)."""
     try:
@@ -143,3 +161,4 @@ def finalize_series():
 main()
 finalize_series()
 sweep_orphans()
+sweep_worker_orphans()

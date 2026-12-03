@@ -20,6 +20,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      WORKER_REPOS: ${{ secrets.WORKER_REPOS }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

@@ -86,6 +86,8 @@ run_target() { # provider name cred base -> writes res/<name>.ok + res/<name>.ur
     : > "res/$tname.ok"; echo "  VERIFIED $tname (${#flks[@]} files, hashes match)"
   else echo "  target $tname NOT verified - not counted, files left in place for forensics"; fi
 }
+# worker bot list = the bots used for this upload (so reads work for every part), before anything is uploaded
+while IFS='|' read -r _cp _cn _cc _cb; do [ "$_cp" = telegram ] && [ -n "${_cc:-}" ] && { cf_sync_bots "$_cc"; break; }; done <<< "$(ext_targets_effective)"
 tnames=(); tpids=()
 while IFS='|' read -r tprov tname tcred tbase; do
   [ -n "${tprov:-}" ] && [ -n "${tcred:-}" ] && [ -n "${tbase:-}" ] || continue
