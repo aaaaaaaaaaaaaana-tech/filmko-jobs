@@ -18,22 +18,20 @@ jobs:
         shell: bash
         run: |
           cat > scan.mjs <<'JS'
-          import { fsToken, fsClient } from './tools/fs.mjs';
+          import { fsToken, fsClient, sv } from './tools/fs.mjs';
           const ID = 'mx7z5nhdkyh', TID = 'mx7z5nhd2xfls';
           const { token, project } = await fsToken(process.env.FIREBASE_SA);
           const fs = fsClient(token, project);
           const d = await fs.getDoc('hub/pjobs');
-          const raw = d.fields.json.stringValue;
-          const j = JSON.parse(raw);
-          const walk = (o, p) => {
-            if (Array.isArray(o)) o.forEach((x, i) => walk(x, p + '[' + i + ']'));
-            else if (o && typeof o === 'object') {
-              const has = JSON.stringify(o).includes(ID) || JSON.stringify(o).includes(TID);
-              console.log(p, has ? 'MATCH' : '', 'keys:', Object.keys(o).slice(0, 12).join(','));
-              if (p.split('.').length < 4) for (const [k, v] of Object.entries(o)) walk(v, p + '.' + k);
-            }
-          };
-          walk(j, '$');
-          console.log('rawlen', raw.length);
+          const j = JSON.parse(d.fields.json.stringValue);
+          const keep = j.filter((x) => !JSON.stringify(x).includes(ID) && !JSON.stringify(x).includes(TID));
+          console.log('pjobs entries', j.length, '->', keep.length);
+          await fs.patchDoc('hub/pjobs', { json: sv(JSON.stringify(keep)) }, ['json']);
+          for (const p of ['titles/' + TID, 'pjstatus/' + ID, 'vkeys/' + ID]) { await fs.deleteDoc(p); console.log('deleted', p); }
+          // read-back
+          for (const p of ['titles/' + TID, 'pjstatus/' + ID, 'vkeys/' + ID]) console.log('readback', p, (await fs.getDoc(p)) ? 'STILL THERE' : 'gone');
+          const pj = JSON.parse((await fs.getDoc('hub/pjobs')).fields.json.stringValue);
+          console.log('pjobs now', pj.length);
+          console.log('titles left', (await fs.listDocs('titles', 300)).length);
           JS
           node scan.mjs
