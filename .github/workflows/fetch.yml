@@ -221,14 +221,17 @@ jobs:
               ACC_REPO=("$GITHUB_REPOSITORY"); ACC_TOK=(""); ACC_CAP=("$CAP")
               # one small document per account so the app can show "banned, delete me" in the GitHub tab.
               # Same Firestore service-account token the job status uses; never aborts the job.
-              acct_status() { # login status reason [retryAt]
-                local lg="$1" st="$2" rs="${3:-}" ra="${4:-}"
-                [ -n "${FIREBASE_SA:-}" ] && [ -n "$lg" ] || return 0
+              acct_status() { # token label status reason  -> svcstatus/<kind>_<hash8(token)>, never the token itself
+                local tk="$1" lb="$2" st="$3" rs="${4:-}"
+                [ -n "${FIREBASE_SA:-}" ] && [ -n "$tk" ] || return 0
                 _pjs_token || return 0
-                local at body; at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-                body="$(jq -n --arg st "$st" --arg rs "$rs" --arg at "$at" --arg ra "$ra" --arg rp "${GITHUB_REPOSITORY:-}" '{fields: ({status:{stringValue:$st}, reason:{stringValue:$rs}, at:{timestampValue:$at}} + (if $ra != "" then {retryAt:{stringValue:$ra}} else {} end) + (if $rp != "" then {seenBy:{stringValue:$rp}} else {} end))}')"
+                local id at body
+                id="gh_$(printf '%s' "$tk" | sha256sum | cut -c1-8)"
+                at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                body="$(jq -n --arg lb "$lb" --arg st "$st" --arg rs "$rs" --arg at "$at" --arg k gh \
+                  '{fields:{kind:{stringValue:$k}, label:{stringValue:$lb}, status:{stringValue:$st}, reason:{stringValue:$rs}, at:{timestampValue:$at}}}')"
                 curl -sS -X PATCH -H "Authorization: Bearer $_PJS_TOK" -H "Content-Type: application/json" \
-                  "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/ghaccts/$lg?updateMask.fieldPaths=status&updateMask.fieldPaths=reason&updateMask.fieldPaths=at&updateMask.fieldPaths=seenBy&updateMask.fieldPaths=retryAt" \
+                  "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/svcstatus/$id?updateMask.fieldPaths=kind&updateMask.fieldPaths=label&updateMask.fieldPaths=status&updateMask.fieldPaths=reason&updateMask.fieldPaths=at" \
                   -d "$body" >/dev/null 2>&1 || true
               }
               declare -A DEAD=()   # accounts out of this film: banned, suspended, token refused
@@ -239,7 +242,7 @@ jobs:
                 echo "::add-mask::$wt"
               wst="$(GH_TOKEN="$wt" gh api "repos/$wr/actions/workflows/encode_seg.yml" --jq .state 2>&1)"
               if [ "$wst" = active ]; then
-                acct_status "${wr%%/*}" ok ""
+                acct_status "$wt" "${wr%%/*}" ok ""
                   wcap=$(( 20 / NF )); [ "$wcap" -ge 2 ] || wcap=2
                   ACC_REPO+=("$wr"); ACC_TOK+=("$wt"); ACC_CAP+=("$wcap")
               else
@@ -249,7 +252,7 @@ jobs:
                   *"404"*) ast=not_ready; ars="repo or workflow missing" ;;
                   *) ast=not_ready; ars="workflow not active" ;;
                 esac
-                acct_status "${wr%%/*}" "$ast" "$ars"
+                acct_status "$wt" "${wr%%/*}" "$ast" "$ars"
                 echo "worker account $wr skipped ($ast: $ars) - the film carries on without it"
               fi
               done <<< "${WORKER_REPOS:-}"
@@ -279,7 +282,7 @@ jobs:
                   [ -n "${DEAD[$a]:-}" ] && continue
                   if ghx "$a" workflow run encode_seg.yml -R "${ACC_REPO[$a]}" "${sargs[@]}" >/dev/null 2>&1; then SA[$si]="$a"; return 0; fi
                   DEAD[$a]=1
-                  acct_status "${ACC_REPO[$a]%%/*}" suspended "dispatch refused while working on this film"
+                  [ -n "${ACC_TOK[$a]}" ] && acct_status "${ACC_TOK[$a]}" "${ACC_REPO[$a]%%/*}" suspended "dispatch refused while working on this film"
                   echo "slice $si dispatch refused by account $a, that account is out; trying the next"
                 done
                 return 1

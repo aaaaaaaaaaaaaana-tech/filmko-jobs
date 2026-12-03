@@ -179,14 +179,43 @@ tg_get() { # bot_token file_id dest -> downloads through the bot API (a bot can 
 # to expected. HTTP providers are verified by publish_ext.sh with a plain GET; a telegram ref has no
 # URL at all, so its bytes are read back through the bot API and hashed here - manifest first, then
 # every part in order, exactly the way the app assembles it.
+# svc_status <kind> <token> <label> <status> <reason>: one line per token in the admin's app.
+# The document id is the kind plus the first 8 characters of the token's sha256, so the app can match a
+# row to its token without anything secret ever reaching the database or a log.
+svc_status() {
+  local kd="$1" tk="$2" lb="$3" st="$4" rs="${5:-}"
+  [ -n "${FIREBASE_SA:-}" ] && [ -n "$kd" ] && [ -n "$tk" ] || return 0
+  command -v _pjs_token >/dev/null 2>&1 || return 0
+  _pjs_token || return 0
+  local id at body
+  id="$(printf '%s_%s' "$kd" "$(printf '%s' "$tk" | sha256sum | cut -c1-8)")"
+  at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  body="$(jq -n --arg k "$kd" --arg lb "$lb" --arg st "$st" --arg rs "$rs" --arg at "$at" \
+    '{fields:{kind:{stringValue:$k}, label:{stringValue:$lb}, status:{stringValue:$st}, reason:{stringValue:$rs}, at:{timestampValue:$at}}}')" || return 0
+  curl -sS -X PATCH -H "Authorization: Bearer $_PJS_TOK" -H "Content-Type: application/json" \
+    "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/svcstatus/$id?updateMask.fieldPaths=kind&updateMask.fieldPaths=label&updateMask.fieldPaths=status&updateMask.fieldPaths=reason&updateMask.fieldPaths=at" \
+    -d "$body" >/dev/null 2>&1 || true
+  return 0
+}
+
 # tg_live_idx <cred> -> prints the indexes (into tg_tokens order) of bots that answer getMe, in order.
 # The first printed index is "bot 0" for everything the worker resolves, so a dead first token never
 # becomes the bot that has to hold the manifest.
 tg_live_idx() {
   local _i _t; local -a _tk=()
   while IFS= read -r _t; do [ -n "$_t" ] && _tk+=("$_t"); done < <(tg_tokens "$1")
+  local _j _u _ok _mk
   for _i in $(seq 0 $(( ${#_tk[@]} - 1 ))); do
-    [ "$(curl -sS --max-time 20 "https://api.telegram.org/bot${_tk[$_i]}/getMe" 2>/dev/null | jq -r '.ok // false' 2>/dev/null)" = true ] && printf '%s\n' "$_i"
+    _j="$(curl -sS --max-time 20 "https://api.telegram.org/bot${_tk[$_i]}/getMe" 2>/dev/null)"
+    _ok="$(printf '%s' "$_j" | jq -r '.ok // false' 2>/dev/null)"
+    _u="$(printf '%s' "$_j" | jq -r '.result.username // ""' 2>/dev/null)"
+    if [ "$_ok" = true ]; then
+      printf '%s\n' "$_i"
+      _mk="${TMPDIR:-/tmp}/.svcok.$(printf '%s' "$_tk[$_i]" | sha256sum | cut -c1-12)"
+      [ -f "$_mk" ] || { : > "$_mk"; svc_status tg "${_tk[$_i]}" "${_u:-bot}" ok ""; }
+    else
+      svc_status tg "${_tk[$_i]}" "${_u:-bot}" dead "bot stopped answering telegram"
+    fi
   done
   return 0
 }
