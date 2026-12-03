@@ -219,15 +219,39 @@ jobs:
               # A repo that is suspended, has no encode_seg.yml or refuses the token is left out, so one dead account never
               # blocks the film. With no WORKER_REPOS this is exactly the single-account path.
               ACC_REPO=("$GITHUB_REPOSITORY"); ACC_TOK=(""); ACC_CAP=("$CAP")
+              # one small document per account so the app can show "banned, delete me" in the GitHub tab.
+              # Same Firestore service-account token the job status uses; never aborts the job.
+              acct_status() { # login status reason [retryAt]
+                local lg="$1" st="$2" rs="${3:-}" ra="${4:-}"
+                [ -n "${FIREBASE_SA:-}" ] && [ -n "$lg" ] || return 0
+                _pjs_token || return 0
+                local at body; at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+                body="$(jq -n --arg st "$st" --arg rs "$rs" --arg at "$at" --arg ra "$ra" --arg rp "${GITHUB_REPOSITORY:-}" '{fields: ({status:{stringValue:$st}, reason:{stringValue:$rs}, at:{timestampValue:$at}} + (if $ra != "" then {retryAt:{stringValue:$ra}} else {} end) + (if $rp != "" then {seenBy:{stringValue:$rp}} else {} end))}')"
+                curl -sS -X PATCH -H "Authorization: Bearer $_PJS_TOK" -H "Content-Type: application/json" \
+                  "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/ghaccts/$lg?updateMask.fieldPaths=status&updateMask.fieldPaths=reason&updateMask.fieldPaths=at&updateMask.fieldPaths=seenBy&updateMask.fieldPaths=retryAt" \
+                  -d "$body" >/dev/null 2>&1 || true
+              }
+              declare -A DEAD=()   # accounts out of this film: banned, suspended, token refused
               ghx() { local i="$1"; shift; if [ -n "${ACC_TOK[$i]}" ]; then GH_TOKEN="${ACC_TOK[$i]}" gh "$@"; else gh "$@"; fi; }
               while IFS='=' read -r wr wt; do
                 wr="$(printf '%s' "${wr:-}" | tr -d ' \r')"; wt="$(printf '%s' "${wt:-}" | tr -d ' \r')"
                 [ -n "$wr" ] && [ -n "$wt" ] && [ "$wr" != "$GITHUB_REPOSITORY" ] || continue
                 echo "::add-mask::$wt"
-                if [ "$(GH_TOKEN="$wt" gh api "repos/$wr/actions/workflows/encode_seg.yml" --jq .state 2>/dev/null)" = active ]; then
+              wst="$(GH_TOKEN="$wt" gh api "repos/$wr/actions/workflows/encode_seg.yml" --jq .state 2>&1)"
+              if [ "$wst" = active ]; then
+                acct_status "${wr%%/*}" ok ""
                   wcap=$(( 20 / NF )); [ "$wcap" -ge 2 ] || wcap=2
                   ACC_REPO+=("$wr"); ACC_TOK+=("$wt"); ACC_CAP+=("$wcap")
-                else echo "worker account $wr skipped (not ready, suspended or token refused)"; fi
+              else
+                case "$wst" in
+                  *"401"*) ast=bad_token; ars="token refused" ;;
+                  *"403"*) ast=suspended; ars="account suspended or blocked" ;;
+                  *"404"*) ast=not_ready; ars="repo or workflow missing" ;;
+                  *) ast=not_ready; ars="workflow not active" ;;
+                esac
+                acct_status "${wr%%/*}" "$ast" "$ars"
+                echo "worker account $wr skipped ($ast: $ars) - the film carries on without it"
+              fi
               done <<< "${WORKER_REPOS:-}"
               NACC="${#ACC_REPO[@]}"; TOTCAP=0; for c in "${ACC_CAP[@]}"; do TOTCAP=$((TOTCAP + c)); done
               echo "accounts working on this film: $NACC (slice capacity $TOTCAP)"
@@ -252,8 +276,11 @@ jobs:
                 [ -n "${SOURCES:-}" ] && sargs+=(-f sources="$SOURCES")
                 for ((j=0; j<${#READY[@]}; j++)); do
                   a="${READY[$(( (k + j) % ${#READY[@]} ))]}"
+                  [ -n "${DEAD[$a]:-}" ] && continue
                   if ghx "$a" workflow run encode_seg.yml -R "${ACC_REPO[$a]}" "${sargs[@]}" >/dev/null 2>&1; then SA[$si]="$a"; return 0; fi
-                  echo "slice $si dispatch refused by account $a, trying the next"
+                  DEAD[$a]=1
+                  acct_status "${ACC_REPO[$a]%%/*}" suspended "dispatch refused while working on this film"
+                  echo "slice $si dispatch refused by account $a, that account is out; trying the next"
                 done
                 return 1
               }
@@ -271,6 +298,14 @@ jobs:
                     done
                   done
                   [ "$nd" -ge "$NSEG" ] && { segok=1; break; }
+                  for ((si=0; si<NSEG; si++)); do
+                    [ -n "${DEAD[${SA[$si]}]:-}" ] || continue
+                    if [ "${TRY[$si]}" -lt 3 ]; then
+                      TRY[$si]=$((TRY[$si] + 1))
+                      echo "slice $si was on an account that dropped out, moving it"
+                      seg_dispatch "$si" 0 || echo "slice $si has nowhere left to go"
+                    fi
+                  done
                   # a slice run that failed on its account is handed to another account once; a second failure ends the segment path
                   giveup=0
                   for a in "${READY[@]}"; do
@@ -291,7 +326,7 @@ jobs:
               fi
               if [ "$segok" = 1 ]; then
                 mkdir -p work/segs; dpids=()
-                for ((si=0; si<NSEG; si++)); do a="${SA[$si]}"; ghx "$a" release download "$TAGP" -R "${ACC_REPO[$a]}" -p "seg-*-$si.mp4" -D work/segs --clobber & dpids+=($!); done
+                for ((si=0; si<NSEG; si++)); do a="${SA[$si]}"; [ -n "${DEAD[$a]:-}" ] && { segok=0; continue; }; ghx "$a" release download "$TAGP" -R "${ACC_REPO[$a]}" -p "seg-*-$si.mp4" -D work/segs --clobber & dpids+=($!); done
                 for pid in "${dpids[@]}"; do wait "$pid" || segok=0; done
                 [ "$segok" = 1 ] && echo "T_SEG_COLLECTED $(date -u +%H:%M:%S)"
               fi
