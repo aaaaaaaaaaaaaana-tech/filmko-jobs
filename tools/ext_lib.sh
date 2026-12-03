@@ -179,6 +179,18 @@ tg_get() { # bot_token file_id dest -> downloads through the bot API (a bot can 
 # to expected. HTTP providers are verified by publish_ext.sh with a plain GET; a telegram ref has no
 # URL at all, so its bytes are read back through the bot API and hashed here - manifest first, then
 # every part in order, exactly the way the app assembles it.
+# tg_live_idx <cred> -> prints the indexes (into tg_tokens order) of bots that answer getMe, in order.
+# The first printed index is "bot 0" for everything the worker resolves, so a dead first token never
+# becomes the bot that has to hold the manifest.
+tg_live_idx() {
+  local _i _t; local -a _tk=()
+  while IFS= read -r _t; do [ -n "$_t" ] && _tk+=("$_t"); done < <(tg_tokens "$1")
+  for _i in $(seq 0 $(( ${#_tk[@]} - 1 ))); do
+    [ "$(curl -sS --max-time 20 "https://api.telegram.org/bot${_tk[$_i]}/getMe" 2>/dev/null | jq -r '.ok // false' 2>/dev/null)" = true ] && printf '%s\n' "$_i"
+  done
+  return 0
+}
+
 verify_one() {
   local prov="$1" cred="$2" base="$3" ref="$4" want="$5" tail tmpd man cnt i fid psize psha pbot h n _t
   case "$prov" in
@@ -188,10 +200,17 @@ verify_one() {
       local -a toks=()
       while IFS= read -r _t; do [ -n "$_t" ] && toks+=("$_t"); done < <(tg_tokens "$cred")
       [ "${#toks[@]}" -ge 1 ] || { rm -rf "$tmpd"; echo "  telegram: no bot token" >&2; return 1; }
+      local -a live=()
+      while IFS= read -r _t; do [ -n "$_t" ] && live+=("$_t"); done < <(tg_live_idx "$cred")
+      [ "${#live[@]}" -ge 1 ] || { rm -rf "$tmpd"; echo "  telegram: no live bot" >&2; return 1; }
       if [ "${tail#m:}" != "$tail" ]; then
         man="$tmpd/manifest.json"
-        # the manifest is always bot 0's: the worker resolves the ref itself with bot index 0
-        tg_get "${toks[0]}" "${tail#m:}" "$man" || { rm -rf "$tmpd"; echo "  telegram: manifest unreadable" >&2; return 1; }
+        # the manifest sits on the first live bot (the worker resolves the ref with its first live bot)
+        local _ok=0 _li
+        for _li in "${live[@]}"; do
+          if tg_get "${toks[$_li]}" "${tail#m:}" "$man"; then _ok=1; break; fi
+        done
+        [ "$_ok" = 1 ] || { rm -rf "$tmpd"; echo "  telegram: manifest unreadable" >&2; return 1; }
         cnt="$(jq -r '.parts | length' "$man" 2>/dev/null)"
         [ "${cnt:-0}" -ge 1 ] 2>/dev/null || { rm -rf "$tmpd"; echo "  telegram: manifest has no parts" >&2; return 1; }
         for i in $(seq 0 $((cnt - 1))); do
@@ -199,8 +218,12 @@ verify_one() {
           psize="$(jq -r ".parts[$i].size" "$man")"
           psha="$(jq -r ".parts[$i].sha256 // empty" "$man")"
           pbot="$(jq -r ".parts[$i].bot // 0" "$man")"
-          [ "$pbot" -lt "${#toks[@]}" ] 2>/dev/null || pbot=0
-          tg_get "${toks[$pbot]}" "$fid" "$tmpd/p$i" || { rm -rf "$tmpd"; echo "  telegram: part $((i+1)) unreadable on bot $pbot" >&2; return 1; }
+          [ "$pbot" -lt "${#toks[@]}" ] 2>/dev/null || pbot="${live[0]}"
+          local _pok=0 _lj
+          for _lj in "$pbot" "${live[@]}"; do
+            if tg_get "${toks[$_lj]}" "$fid" "$tmpd/p$i"; then _pok=1; break; fi
+          done
+          [ "$_pok" = 1 ] || { rm -rf "$tmpd"; echo "  telegram: part $((i+1)) unreadable on bot $pbot" >&2; return 1; }
           n="$(stat -c%s "$tmpd/p$i")"
           [ "$n" = "$psize" ] || { rm -rf "$tmpd"; echo "  telegram: part $((i+1)) is $n bytes, manifest says $psize" >&2; return 1; }
           if [ -n "$psha" ]; then
@@ -306,9 +329,12 @@ PY
       [ "$nb" -ge 1 ] || { echo "telegram: no bot token" >&2; return 1; }
       sz="$(stat -c%s "$f")" || return 1
       [ "$sz" -gt 0 ] || { echo "telegram: empty file" >&2; return 1; }
+      local -a live=()
+      while IFS= read -r _t; do [ -n "$_t" ] && live+=("$_t"); done < <(tg_live_idx "$cred")
+      [ "${#live[@]}" -ge 1 ] || { echo "telegram: no live bot" >&2; return 1; }
       if [ "$sz" -le 18874368 ]; then
-        # a single document is read back by the worker with bot 0, so bot 0 uploads it
-        fid="$(tg_doc "${toks[0]}" "$base" "$f" "$(basename "$f")")" || { echo "telegram: upload failed" >&2; return 1; }
+        # a single document is read back by the worker with its first live bot, so that bot uploads it
+        fid="$(tg_doc "${toks[${live[0]}]}" "$base" "$f" "$(basename "$f")")" || { echo "telegram: upload failed" >&2; return 1; }
         printf '%s\n' "tg://$base/$fid"
         return 0
       fi
@@ -318,13 +344,11 @@ PY
       # _TG_WIN_* are private to it). Part n goes to live bot (n-1) mod L; with every bot alive that is
       # bot (n-1) mod N. A bot that refuses a part (suspended, removed from the chat) is skipped for the
       # rest of the run and its part goes to the next live bot. The manifest records the real bot per part.
-      local -a live=() allparts=()
       local bj
+      local -a allparts=()
       for bj in $(seq 0 $((nb - 1))); do
-        if [ "$(curl -sS --max-time 20 "https://api.telegram.org/bot${toks[$bj]}/getMe" 2>/dev/null | jq -r '.ok // false' 2>/dev/null)" = true ]; then live+=("$bj")
-        else echo "telegram: bot $bj is not answering getMe, skipped for this upload" >&2; fi
+        case " ${live[*]} " in *" $bj "*) ;; *) echo "telegram: bot $bj is not answering getMe, skipped for this upload" >&2 ;; esac
       done
-      [ "${#live[@]}" -ge 1 ] || { rm -rf "$tmpd"; echo "telegram: no live bot" >&2; return 1; }
       for part in "$tmpd"/p.*; do allparts+=("$part"); done
       local np="${#allparts[@]}" nl="${#live[@]}" li pj spids=()
       for li in $(seq 0 $((nl - 1))); do
@@ -357,7 +381,7 @@ PY
       mf="$tmpd/$(basename "$f").tgmanifest.json"
       printf '{"v":2,"name":"%s","size":%s,"part":18874368,"sha256":"%s","bots":%s,"parts":[%s],"at":%s}' \
         "$(basename "$f")" "$sz" "$whole" "$nb" "$parts_json" "$(date +%s)000" > "$mf"
-      fid="$(tg_doc "${toks[0]}" "$base" "$mf" "$(basename "$f").tgmanifest.json")" \
+      fid="$(tg_doc "${toks[${live[0]}]}" "$base" "$mf" "$(basename "$f").tgmanifest.json")" \
         || { rm -rf "$tmpd"; echo "telegram: manifest upload failed" >&2; return 1; }
       rm -rf "$tmpd"
       printf '%s\n' "tg://$base/m:$fid" ;;
