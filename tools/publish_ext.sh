@@ -120,6 +120,9 @@ for i in "${!flks[@]}"; do
 done
 # merge mirror urls into mirrors json (urls[i] always pairs with flks[i] - never derive the key from the URL)
 # start empty: the GitHub mirror-repo urls in $ID.mirrors.json are deleted at cleanup below, so they must not be registered (they showed up as dead copies)
+# parts sidecar from a multi-bot telegram upload: "<key>__parts" = ["<size>|tg://<chat>/<fid>", ...]
+# the app reads the parts in order and plays them as one file, so a film spread over several bots plays.
+TG_PARTS_OUT="$(mktemp)"; export TG_PARTS_OUT
 echo '{}' > mirrors_merged.json
 for t in "${verified_targets[@]}"; do
   read -ra uu <<< "${target_urls[$t]}"
@@ -206,6 +209,14 @@ if ! curl -sf -H "Authorization: Bearer $TOKEN" "$FS/titles/$PARENT_TITLE" >/dev
   exit 1
 fi
 echo "parent title titles/$PARENT_TITLE present"
+
+if [ -s "$TG_PARTS_OUT" ]; then
+  while IFS="$(printf '\t')" read -r pk pv; do
+    [ -n "$pk" ] && [ -n "$pv" ] || continue
+    jq --arg k "${pk}__parts" --argjson v "$pv" '.[$k] = $v' mirrors_merged.json > m.json 2>/dev/null && mv m.json mirrors_merged.json
+  done < "$TG_PARTS_OUT"
+  rm -f "$TG_PARTS_OUT"
+fi
 
 # guard 2: the mirror record is written BEFORE the play link and must hold a real url.
 # A done episode whose vmirrors record does not exist is a false success: it carries a

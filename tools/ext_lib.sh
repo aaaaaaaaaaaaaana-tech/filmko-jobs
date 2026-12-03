@@ -381,6 +381,12 @@ PY
       mf="$tmpd/$(basename "$f").tgmanifest.json"
       printf '{"v":2,"name":"%s","size":%s,"part":18874368,"sha256":"%s","bots":%s,"parts":[%s],"at":%s}' \
         "$(basename "$f")" "$sz" "$whole" "$nb" "$parts_json" "$(date +%s)000" > "$mf"
+      # parts sidecar for the app: "<key>\t[\"<size>|tg://<chat>/<fid>\", ...]" in part order
+      if [ -n "${TG_PARTS_OUT:-}" ]; then
+        if jq -c --arg b "$base" '[.parts[] | "\(.size)|tg://\($b)/\(.file_id)"]' "$mf" > "$tmpd/parts.json" 2>/dev/null; then
+          printf '%s\t%s\n' "$(basename "$f" | sed 's/[^A-Za-z0-9]/_/g')" "$(cat "$tmpd/parts.json")" >> "$TG_PARTS_OUT"
+        fi
+      fi
       fid="$(tg_doc "${toks[${live[0]}]}" "$base" "$mf" "$(basename "$f").tgmanifest.json")" \
         || { rm -rf "$tmpd"; echo "telegram: manifest upload failed" >&2; return 1; }
       rm -rf "$tmpd"
