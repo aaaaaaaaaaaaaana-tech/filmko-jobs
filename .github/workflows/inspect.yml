@@ -1,0 +1,31 @@
+name: inspect
+on:
+  workflow_dispatch:
+    inputs:
+      paths:
+        description: "firestore document paths, one per line (collection/doc)"
+        required: true
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      PATHS: ${{ inputs.paths }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: read
+        run: |
+          set -u
+          . tools/pjstatus.sh
+          _pjs_token || { echo "no token"; exit 1; }
+          printf '%s\n' "$PATHS" | while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            echo "===== $p"
+            curl -sS -H "Authorization: Bearer $_PJS_TOK" \
+              "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/$p" \
+              | jq -c '.fields // .error.message' 2>/dev/null | head -c 1500
+            echo
+          done
