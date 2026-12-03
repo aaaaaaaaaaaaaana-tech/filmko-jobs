@@ -232,6 +232,28 @@ verify_one() {
       local -a live=()
       while IFS= read -r _t; do [ -n "$_t" ] && live+=("$_t"); done < <(tg_live_idx "$cred")
       [ "${#live[@]}" -ge 1 ] || { rm -rf "$tmpd"; echo "  telegram: no live bot" >&2; return 1; }
+      case "$tail" in
+        *:*)
+          # multi-part ref: tg://<chat>/<n>:<fid1>,<fid2>,...  - read every part and hash the join
+          local _n="${tail%%:*}" _list="${tail#*:}" _i2=0 _ok2=0 _f _li2 _h2
+          : > "$tmpd/join.bin"
+          local IFS_OLD="$IFS"; IFS=','
+          for _f in $_list; do
+            _i2=$((_i2 + 1)); _ok2=0
+            for _li2 in "${live[@]}"; do
+              if tg_get "${toks[$_li2]}" "$_f" "$tmpd/j$_i2"; then _ok2=1; break; fi
+            done
+            [ "$_ok2" = 1 ] || { IFS="$IFS_OLD"; rm -rf "$tmpd"; echo "  telegram: part $_i2 unreadable" >&2; return 1; }
+            cat "$tmpd/j$_i2" >> "$tmpd/join.bin"
+          done
+          IFS="$IFS_OLD"
+          [ "$_i2" = "$_n" ] || { rm -rf "$tmpd"; echo "  telegram: ref says $_n parts, listed $_i2" >&2; return 1; }
+          _h2="$(sha256sum "$tmpd/join.bin" | awk '{print $1}')"
+          rm -rf "$tmpd"
+          [ "$_h2" = "$want" ] && return 0
+          echo "  telegram: joined sha $_h2 != expected $want" >&2
+          return 1 ;;
+      esac
       if [ "${tail#m:}" != "$tail" ]; then
         man="$tmpd/manifest.json"
         # the manifest sits on the first live bot (the worker resolves the ref with its first live bot)
@@ -416,10 +438,14 @@ PY
           printf '%s\t%s\n' "$(basename "$f" | sed 's/[^A-Za-z0-9]/_/g')" "$(cat "$tmpd/parts.json")" >> "$TG_PARTS_OUT"
         fi
       fi
-      fid="$(tg_doc "${toks[${live[0]}]}" "$base" "$mf" "$(basename "$f").tgmanifest.json")" \
-        || { rm -rf "$tmpd"; echo "telegram: manifest upload failed" >&2; return 1; }
+      # the ref the app and the worker already understand: tg://<chat>/<n>:<fid1>,<fid2>,... in part order
+      local _fids="" _pj
+      for _pj in $(seq 0 $((np - 1))); do
+        _fids="${_fids:+$_fids,}$(jq -r ".file_id" "$tmpd/r.$(printf '%05d' "$_pj")" 2>/dev/null)"
+      done
+      [ -n "$_fids" ] || { rm -rf "$tmpd"; echo "telegram: no part ids" >&2; return 1; }
       rm -rf "$tmpd"
-      printf '%s\n' "tg://$base/m:$fid" ;;
+      printf '%s\n' "tg://$base/$np:$_fids" ;;
     mediafire) # cred=email:app_id:api_key:password (password last, may contain colons) ; mf://<quickkey> ref, direct_download resolved at probe time
       local mf_em mf_rest mf_aid mf_key mf_pw mf_sig mf_tok mf_ukey mf_i
       mf_em="${cred%%:*}"; mf_rest="${cred#*:}"
