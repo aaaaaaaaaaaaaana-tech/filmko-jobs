@@ -276,6 +276,7 @@ jobs:
                   for a in "${READY[@]}"; do
                     fl="$(ghx "$a" run list -R "${ACC_REPO[$a]}" -w encode_seg.yml -L 60 --json displayTitle,conclusion -q '.[]|select(.conclusion=="failure")|.displayTitle' 2>/dev/null | grep "encode-seg $TAG " | awk '{print $NF}' || true)"
                     for fi_ in $fl; do
+                      case "$fi_" in ''|*[!0-9]*) continue ;; esac
                       [ "${SA[$fi_]:-x}" = "$a" ] && [ -z "${DONE[$fi_]:-}" ] || continue
                       if [ "${TRY[$fi_]}" -lt 2 ]; then
                         TRY[$fi_]=2; echo "slice $fi_ failed on account $a, handing it to another account"
