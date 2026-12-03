@@ -10,7 +10,7 @@
 التكرار ممنوع: مفتاح الكتالوج = sha1(اسم مُطبَّع|سنة|نوع) وأول حاجة بتتكتب هي اللي بتكسب،
 فالحارس الأول والتالت بيتشاركوا نفس المفتاح — اللي اتنزّل مرة مش هيتنزّل تاني.
 """
-import json, os, re, ssl, sys, time, hashlib, urllib.request, urllib.error, urllib.parse, unicodedata
+import json, os, re, ssl, subprocess, sys, time, hashlib, urllib.request, urllib.error, urllib.parse, unicodedata
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
       "Accept-Language": "ar,en;q=0.8"}
@@ -287,6 +287,77 @@ def dispatch(item_id, url, referer=""):
         return False
 
 
+TMDB = os.environ.get("TMDB_KEY") or ""
+
+
+def tmdb_meta(title, year, kind):
+    """بيانات TMDb للعمل: الاسم، السنة، البوستر، القصة، التقييم، النوع، البلد، اللغة، الأبطال"""
+    if not TMDB:
+        return {}
+    q = re.sub(r"\b(19|20)\d{2}\b", "", title or "").strip()
+    q = re.sub(r"(مترجم|مدبلج|كامل|HD|4K|1080p|720p)", "", q, flags=re.I).strip()
+    if not q:
+        return {}
+    try:
+        u = ("https://api.themoviedb.org/3/search/%s?api_key=%s&language=ar&query=%s%s"
+             % ("tv" if kind == "series" else "movie", TMDB, urllib.parse.quote(q),
+                ("&year=" + year) if year and kind != "series" else ""))
+        d = json.loads(get(u) or "{}")
+        res = (d.get("results") or [])
+        if not res:
+            return {}
+        hit = res[0]
+        tid = hit.get("id")
+        det = json.loads(get("https://api.themoviedb.org/3/%s/%s?api_key=%s&language=ar&append_to_response=credits"
+                            % ("tv" if kind == "series" else "movie", tid, TMDB)) or "{}")
+        poster = det.get("poster_path") or hit.get("poster_path") or ""
+        genres = "، ".join([g.get("name", "") for g in (det.get("genres") or [])][:3])
+        countries = "، ".join([c.get("name", "") for c in (det.get("production_countries") or [])][:2])
+        langs = "، ".join([c.get("name", "") for c in (det.get("spoken_languages") or [])][:2])
+        cast = [c.get("name", "") for c in ((det.get("credits") or {}).get("cast") or [])][:12]
+        nm = det.get("title") or det.get("name") or hit.get("title") or hit.get("name") or q
+        yr = (det.get("release_date") or det.get("first_air_date") or "")[:4] or year
+        return {"name": nm, "year": yr, "poster": ("https://image.tmdb.org/t/p/w500" + poster) if poster else "",
+                "story": det.get("overview") or "", "rating": det.get("vote_average") or 0,
+                "genre": genres, "country": countries, "language": langs, "cast": cast,
+                "tmdb": tid}
+    except Exception as e:
+        log("   ! TMDb:", str(e)[:60])
+        return {}
+
+
+def make_title(item_id, info, meta, sec):
+    """مدخل التطبيق: مستند titles/<id> مختوم بمفتاح التطبيق، مخفي لحد ما خط الأنابيب ينشر اللينكات."""
+    body = {
+        "id": item_id,
+        "name": (meta.get("name") or info["title"]),
+        "year": (meta.get("year") or info["year"]),
+        "type": info["kind"],
+        "section": sec,
+        "poster": meta.get("poster") or "",
+        "story": meta.get("story") or "",
+        "rating": meta.get("rating") or 0,
+        "genre": meta.get("genre") or "",
+        "country": meta.get("country") or "",
+        "language": meta.get("language") or "",
+        "cast": meta.get("cast") or [],
+        "quality": "1080p",
+        "qn": 0,
+    }
+    if DRY:
+        log("    [dry] title", body["id"], body["name"])
+        return True
+    try:
+        r = subprocess.run(["node", "tools/akwam_title.mjs"], input=json.dumps(body), text=True,
+                           capture_output=True, timeout=120)
+        out = (r.stdout or "").strip()
+        log("    title:", out[:80] or (r.stderr or "")[:80])
+        return r.returncode == 0
+    except Exception as e:
+        log("    ! title:", str(e)[:60])
+        return False
+
+
 def take(info, sec):
     """عمل واحد: كتالوج → أعلى جودة → تأكيد الملف → إرسال للمهام"""
     k = cat_key(info["title"], info["year"], info["kind"])
@@ -314,7 +385,10 @@ def take(info, sec):
     if dispatched_before("ak" + k[:10]):
         log("   = اتبعت قبل كده:", info["title"])
         return "dup"
-    if not dispatch("ak" + k[:10], best["page"], info["url"]):
+    item_id = "ak" + k[:10]
+    meta = tmdb_meta(info["title"], info["year"], info["kind"])
+    make_title(item_id, info, meta, sec)
+    if not dispatch(item_id, best["page"], info["url"]):
         return "err"
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
                             "src": sec, "link": link, "page": best["page"], "size": size,
