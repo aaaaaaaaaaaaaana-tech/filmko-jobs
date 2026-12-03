@@ -1,0 +1,494 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""حارس أكوام — بيلف على الأقسام الأربعة، بيقفل كل عمل في كتالوج واحد قبل أي تنزيل،
+بيجيب أعلى جودة، بيتأكد إن اللينك فيه ملف فعلاً، وبعد كده بيدّي المهمة لخط الأنابيب نفسه.
+
+الأوضاع (env MODE):
+  auto  — الجديد: أول صفحات كل قسم مفعّل (config/akwam.on)
+  old   — القديم: بيكمّل من حيث وقف، صفحة صفحة لكل قسم (config/akwam.oldOn)
+  name  — بالاسم: بياخد config/akwam.nameReq ويدور عليه في الأقسام
+التكرار ممنوع: مفتاح الكتالوج = sha1(اسم مُطبَّع|سنة|نوع) وأول حاجة بتتكتب هي اللي بتكسب،
+فالحارس الأول والتالت بيتشاركوا نفس المفتاح — اللي اتنزّل مرة مش هيتنزّل تاني.
+"""
+import json, os, re, sys, time, hashlib, urllib.request, urllib.error, urllib.parse, unicodedata
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
+      "Accept-Language": "ar,en;q=0.8"}
+SEC = {"am": "/movies?section=29", "fm": "/movies?section=30",
+       "as": "/series?section=29", "fs": "/series?section=30"}
+SEC_AR = {"am": "أفلام عربي", "fm": "أفلام أجنبي", "as": "مسلسلات عربي", "fs": "مسلسلات أجنبي"}
+MAX_ITEMS = int(os.environ.get("MAX_ITEMS", "25"))     # أقصى عدد أعمال جديدة في التشغيلة
+MAX_PAGES = int(os.environ.get("MAX_PAGES", "3"))      # صفحات لكل قسم في وضع الجديد
+DRY = os.environ.get("DRY") == "1"
+PROJ = os.environ.get("PJS_PROJECT") or ""
+TOK = os.environ.get("PJS_TOK") or ""
+GH = os.environ.get("GH_TOKEN") or ""
+REPO = os.environ.get("REPO") or ""
+MODE = os.environ.get("MODE") or "auto"
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+# ---------------------------------------------------------------- HTTP
+def q(url):
+    """روابط أكوام فيها عربي — لازم تتحول لـ %D8.. قبل الطلب"""
+    return urllib.parse.quote(url, safe=":/?&=#%+~")
+
+
+def get(url, referer=None, tries=3):
+    url = q(url)
+    h = dict(UA)
+    if referer:
+        h["Referer"] = q(referer)
+    for i in range(tries):
+        try:
+            r = urllib.request.Request(url, headers=h)
+            with urllib.request.urlopen(r, timeout=40) as f:
+                d = f.read()
+                if f.headers.get("Content-Encoding") == "gzip":
+                    import gzip
+                    d = gzip.decompress(d)
+                return d.decode("utf-8", "replace")
+        except Exception as e:
+            if i == tries - 1:
+                log("  ! get failed", url[:90], e)
+                return ""
+            time.sleep(2 + i * 3)
+    return ""
+
+
+def head_ok(url, referer=None):
+    """اللينك فيه ملف فعلاً؟ بنطلب أول بايت وبنقرا الحجم الكلي — مش مجرد إن السيرفر ردّ.
+    مرتين: مرة بـ Range ومرة من غيره، لأن بعض السيرفرات بترفض Range."""
+    h = dict(UA)
+    h["Referer"] = q(referer or "https://akwam.ss/")
+    for rng in (True, False):
+        hh = dict(h)
+        if rng:
+            hh["Range"] = "bytes=0-0"
+        try:
+            r = urllib.request.Request(q(url), headers=hh)
+            with urllib.request.urlopen(r, timeout=40) as f:
+                code = f.status
+                cr = f.headers.get("Content-Range") or ""
+                cl = f.headers.get("Content-Length") or "0"
+                m = re.search(r"/(\d+)$", cr)
+                total = int(m.group(1)) if m else int(cl or 0)
+                ctype = (f.headers.get("Content-Type") or "").lower()
+                if code in (200, 206) and total > 5 * 1024 * 1024:
+                    return True, total, ctype
+        except Exception as e:
+            last = str(e)[:60]
+            continue
+    return False, 0, ""
+
+
+# ---------------------------------------------------------------- Firestore (REST)
+def fs(path, method="GET", body=None):
+    if not (PROJ and TOK):
+        return None
+    url = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/%s" % (PROJ, path)
+    data = None
+    h = {"Authorization": "Bearer " + TOK}
+    if body is not None:
+        data = json.dumps(body).encode()
+        h["Content-Type"] = "application/json"
+    r = urllib.request.Request(url, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(r, timeout=30) as f:
+            return json.loads(f.read().decode() or "{}")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        log("  ! fs", method, path[:60], e.code)
+        return None
+    except Exception as e:
+        log("  ! fs", method, path[:60], e)
+        return None
+
+
+def fsv(v):
+    if isinstance(v, bool):
+        return {"booleanValue": v}
+    if isinstance(v, int):
+        return {"integerValue": str(v)}
+    if isinstance(v, float):
+        return {"doubleValue": v}
+    if isinstance(v, str):
+        return {"stringValue": v}
+    if v is None:
+        return {"nullValue": None}
+    return {"stringValue": str(v)}
+
+
+def fs_set(path, m, merge=True):
+    if DRY:
+        return True
+    fields = {k: fsv(v) for k, v in m.items()}
+    q = "?currentDocument.exists=true" if merge else ""
+    # PATCH + updateMask = merge بدون ما نمسح باقي الحقول
+    if merge:
+        mask = "&".join("updateMask.fieldPaths=" + k for k in m)
+        path = path + "?" + mask
+    return fs(path, "PATCH", {"fields": fields})
+
+
+def fs_get_fields(path):
+    d = fs(path)
+    if not d or "fields" not in d:
+        return {}
+    out = {}
+    for k, v in d["fields"].items():
+        for t in ("stringValue", "booleanValue", "integerValue", "doubleValue"):
+            if t in v:
+                out[k] = v[t]
+                break
+        else:
+            out[k] = None
+    return out
+
+
+def cfg():
+    return fs_get_fields("config/akwam")
+
+
+def cfg_set(**kw):
+    fs_set("config/akwam", kw)
+
+
+# ---------------------------------------------------------------- akwam
+def base_url(c):
+    return ((c.get("url") or "https://akwam.ss").rstrip("/")) or "https://akwam.ss"
+
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", s or "")
+    s = re.sub(r"[\u064B-\u0652\u0640]", "", s)
+    s = s.lower()
+    s = re.sub(r"[^0-9a-z\u0621-\u064A]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def cat_key(title, year, kind):
+    return hashlib.sha1(("%s|%s|%s" % (norm(title), year or "", kind)).encode()).hexdigest()[:20]
+
+
+def listing(base, sec, page):
+    """روابط الأعمال في صفحة قسم + آخر صفحة"""
+    u = base + SEC[sec] + "&page=%d" % page
+    h = get(u)
+    if not h:
+        return [], 1
+    ids = []
+    for m in re.finditer(r'href="(https://[^/"]+/(?:movie|series)/(\d+)/[^"]*)"', h):
+        if m.group(1) not in ids:
+            ids.append(m.group(1))
+    ps = [int(x) for x in re.findall(r"(?:[?&]|&amp;)page=(\d+)", h)]
+    return ids, (max(ps) if ps else 1)
+
+
+def item_info(url):
+    h = get(url)
+    if not h:
+        return None
+    t = re.search(r"<title>(.*?)</title>", h, re.S)
+    title = re.sub(r"\s*\|\s*اكوام\s*$", "", (t.group(1) if t else "").strip())
+    title = re.sub(r"^فيلم\s+|^مسلسل\s+", "", title).strip()
+    ym = re.search(r"\b(19|20)\d{2}\b", title) or re.search(r"\b(19|20)\d{2}\b", h[:4000])
+    year = ym.group(0) if ym else ""
+    kind = "series" if "/series/" in url else "movie"
+    # صفحات التحميل: كل واحدة فيها جودة وحجم
+    dls = []
+    for m in re.finditer(r'<a[^>]+href="(https://[^/"]+/download/[^"]+)"[^>]*>(.*?)</a>', h, re.S):
+        label = re.sub(r"<[^>]+>", " ", m.group(2))
+        label = re.sub(r"\s+", " ", label).strip()
+        sz = re.search(r"([\d.]+)\s*(GB|MB)", label, re.I)
+        size = 0
+        if sz:
+            size = float(sz.group(1)) * (1024 if sz.group(2).upper() == "GB" else 1)
+        dls.append({"page": m.group(1), "size_mb": size, "label": label[:60]})
+    return {"title": title, "year": year, "kind": kind, "dls": dls, "url": url}
+
+
+def direct_link(dl_page, referer):
+    h = get(dl_page, referer=referer)
+    if not h:
+        return ""
+    ls = re.findall(r"https://[a-z0-9.]*dl365s\.com/[^\"'\s<>]+\.(?:mp4|mkv|m4v)", h)
+    if not ls:
+        ls = re.findall(r"https://[^\"'\s<>]+\.(?:mp4|mkv|m4v)", h)
+    return ls[0] if ls else ""
+
+
+def qrank(link):
+    l = link.lower()
+    for q, r in (("2160", 5), ("4k", 5), ("1080", 4), ("720", 3), ("480", 2), ("360", 1)):
+        if q in l:
+            return r
+    return 0
+
+
+def dispatched_before(item_id):
+    """fetch.yml بيسجّل عنوان التشغيلة fetch <id> — لو موجود يبقى اتبعت قبل كده"""
+    if not (GH and REPO):
+        return False
+    u = "https://api.github.com/repos/%s/actions/workflows/fetch.yml/runs?per_page=60" % REPO
+    try:
+        r = urllib.request.Request(u, headers={"Authorization": "Bearer " + GH, "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(r, timeout=30) as f:
+            d = json.loads(f.read().decode())
+        return any((x.get("display_title") or "") == "fetch " + item_id for x in d.get("workflow_runs", []))
+    except Exception:
+        return False
+
+
+def dispatch(item_id, url):
+    if DRY:
+        log("    [dry] dispatch", item_id, url[:70])
+        return True
+    body = json.dumps({"ref": "main", "inputs": {"id": item_id, "url": url}}).encode()
+    u = "https://api.github.com/repos/%s/actions/workflows/fetch.yml/dispatches" % REPO
+    r = urllib.request.Request(u, data=body, method="POST",
+                               headers={"Authorization": "Bearer " + GH, "Accept": "application/vnd.github+json",
+                                        "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=30) as f:
+            return f.status in (200, 204)
+    except Exception as e:
+        log("    ! dispatch failed", e)
+        return False
+
+
+def take(info, sec):
+    """عمل واحد: كتالوج → أعلى جودة → تأكيد الملف → إرسال للمهام"""
+    k = cat_key(info["title"], info["year"], info["kind"])
+    if fs_get_fields("catalog/" + k):
+        log("   = مكرر:", info["title"], info["year"], "— اتاخد قبل كده")
+        return "dup"
+    if not info["dls"]:
+        log("   ! مفيش صفحات تحميل:", info["title"])
+        return "none"
+    dls = sorted(info["dls"], key=lambda d: -d["size_mb"])[:4]
+    best, link, size = None, "", 0
+    for d in dls:
+        l = direct_link(d["page"], info["url"])
+        if not l:
+            continue
+        ok, total, ctype = head_ok(l, referer=info["url"])
+        if ok and (qrank(l) > (qrank(best["link"]) if best else -1)):
+            best, link, size = {"link": l, "q": qrank(l)}, l, total
+        time.sleep(1)
+    if not best:
+        log("   ! اللينك مش شغال:", info["title"])
+        return "dead"
+    if dispatched_before("ak" + k[:10]):
+        log("   = اتبعت قبل كده:", info["title"])
+        return "dup"
+    if not dispatch("ak" + k[:10], link):
+        return "err"
+    fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
+                            "src": sec, "link": link, "size": size, "at": int(time.time() * 1000),
+                            "state": "queued"})
+    log("   + اتاخد:", info["title"], info["year"], "—", round(size / 1048576), "MB —", link[:60])
+    return "new"
+
+
+# ---------------------------------------------------------------- مصدر جديد بيتعلم لوحده
+def learn(sample):
+    """من لينك واحد بنطلع بصمة المصدر: دومين الملفات والامتداد.
+    بعد كده أي مصدر بنحطه في config/akwam.url بيتفهم بنفس البصمة، فمش لازم كود جديد لكل موقع."""
+    if not sample:
+        return {}
+    try:
+        u = urllib.parse.urlparse(sample)
+        host = u.netloc
+        parts = host.split(".")
+        root = ".".join(parts[-2:]) if len(parts) >= 2 else host
+        ext = (u.path.rsplit(".", 1)[-1] if "." in u.path else "mp4").lower()
+        return {"host": root, "ext": ext, "sample": sample}
+    except Exception:
+        return {}
+
+
+def root_of(url):
+    n = urllib.parse.urlparse(url).netloc.split(".")
+    return ".".join(n[-2:]) if len(n) >= 2 else urllib.parse.urlparse(url).netloc
+
+
+def generic_pages(base, sig, pages=3):
+    """لما المصدر مش أكوام: بنمشي على صفحات القائمة ونجمع روابط الأعمال اللي على نفس الموقع"""
+    out = []
+    rb = root_of(base)
+    for p in range(1, pages + 1):
+        u = base if p == 1 else base + ("&" if "?" in base else "?") + "page=%d" % p
+        h = get(u)
+        if not h:
+            continue
+        for m in re.finditer(r'href="(https?://[^"]+)"', h):
+            x = m.group(1)
+            if root_of(x) != rb:
+                continue
+            path = urllib.parse.urlparse(x).path
+            if re.search(r"/(movie|movies|series|watch|film|post|video|episode)/", path) or re.search(r"/\d{3,}", path):
+                if x not in out:
+                    out.append(x)
+        time.sleep(1)
+    return out
+
+
+def generic_direct(page_url, sig):
+    """من صفحة العمل: أول لينك مطابق لبصمة المصدر (نفس دومين الملفات ونفس الامتداد)"""
+    h = get(page_url)
+    if not h:
+        return ""
+    cand = []
+    for m in re.finditer(r'https?://[^"\'\s<>]+', h):
+        x = m.group(0)
+        if root_of(x) != sig.get("host", ""):
+            continue
+        if not x.lower().split("?")[0].endswith("." + sig.get("ext", "mp4")):
+            continue
+        cand.append(x)
+    return cand[0] if cand else ""
+
+
+def take_generic(page_url, sig, sec):
+    info = item_info(page_url)
+    if not info:
+        return "err"
+    k = cat_key(info["title"], info["year"], info["kind"])
+    if fs_get_fields("catalog/" + k):
+        log("   = مكرر:", info["title"])
+        return "dup"
+    link = generic_direct(page_url, sig)
+    if not link:
+        log("   ! مفيش لينك مطابق للبصمة:", info["title"])
+        return "none"
+    ok, total, _ = head_ok(link, referer=page_url)
+    if not ok:
+        log("   ! اللينك مش شغال:", info["title"])
+        return "dead"
+    if not dispatch("ak" + k[:10], link):
+        return "err"
+    fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
+                            "src": sec, "link": link, "size": total,
+                            "at": int(time.time() * 1000), "state": "queued"})
+    log("   + اتاخد:", info["title"], "—", round(total / 1048576), "MB")
+    return "new"
+
+
+def main():
+    c = cfg()
+    if not c:
+        log("config/akwam مش موجود")
+        return 0
+    base = base_url(c)
+    sig = learn((c.get("sample") or "").strip())
+    akwam_src = root_of(base) == "akwam.ss"
+    if not akwam_src and not sig:
+        log("مصدر جديد من غير لينك نموذج — حط لينك واحد من المصدر في خانة sample وأنا أتعلمه")
+        return 0
+    on = c.get("on") is True or c.get("on") == "true"
+    old_on = c.get("oldOn") is True or c.get("oldOn") == "true"
+    name_on = c.get("nameOn") is True or c.get("nameOn") == "true"
+    req = (c.get("nameReq") or "").strip()
+
+    if MODE == "name" or (name_on and req and (c.get("nameState") in (None, "", "queued"))):
+        if not req:
+            log("مفيش طلب بالاسم")
+            return 0
+        log("حارس بالاسم:", req)
+        cfg_set(nameState="running")
+        found = 0
+        for sec in SEC:
+            ids, _ = listing(base, sec, 1)
+            for u in ids[:60]:
+                info = item_info(u)
+                if info and norm(req) in norm(info["title"]):
+                    r = take(info, sec)
+                    found += 1
+                    if r in ("new", "dup"):
+                        break
+                time.sleep(0.5)
+            if found:
+                break
+        cfg_set(nameState="done" if found else "failed",
+                lastNote=("الاسم: %s" % req) if found else ("مالقيتش: %s" % req))
+        log("خلص وضع الاسم، نتائج:", found)
+        return 0
+
+    if MODE == "old" or (old_on and MODE == "auto"):
+        log("حارس القديم")
+        total_new = 0
+        pages = c.get("oldPages") or {}
+        for sec in SEC:
+            if not (c.get("s_" + sec) is True or c.get("s_" + sec) == "true"):
+                continue
+            p = int(pages.get(sec) or 1) if isinstance(pages, dict) else 1
+            ids, last = listing(base, sec, p)
+            log(" ", SEC_AR[sec], "صفحة", p, "من", last, "—", len(ids), "عمل")
+            for u in ids:
+                if total_new >= MAX_ITEMS:
+                    break
+                info = item_info(u)
+                if not info:
+                    continue
+                if take(info, sec) == "new":
+                    total_new += 1
+                time.sleep(0.5)
+            if total_new >= MAX_ITEMS:
+                break
+            pages[sec] = (p % max(last, 1)) + 1
+        cfg_set(oldPages=json.dumps(pages), oldDone=int(c.get("oldDone") or 0) + total_new,
+                oldTotal=int(c.get("oldTotal") or 0), lastAt=int(time.time() * 1000),
+                lastAdded=total_new)
+        log("خلص القديم، جديد:", total_new)
+        return 0
+
+    if not on:
+        log("الحارس واقف")
+        return 0
+    log("حارس الجديد" + ("" if akwam_src else " — مصدر متعلم: " + str(sig.get("host"))))
+    total_new, seen = 0, 0
+    if not akwam_src:
+        for sec in [k for k in SEC if (c.get("s_" + k) is True or c.get("s_" + k) == "true")]:
+            for u in generic_pages(base, sig, MAX_PAGES):
+                if total_new >= MAX_ITEMS:
+                    break
+                seen += 1
+                if take_generic(u, sig, sec) == "new":
+                    total_new += 1
+                time.sleep(0.5)
+            break
+        cfg_set(lastAt=int(time.time() * 1000), lastSeen=seen, lastAdded=total_new,
+                sig=json.dumps(sig), lastNote="" if total_new else "مفيش جديد")
+        log("خلص (مصدر متعلم)، شاف %d وضاف %d" % (seen, total_new))
+        return 0
+    for sec in SEC:
+        if not (c.get("s_" + sec) is True or c.get("s_" + sec) == "true"):
+            continue
+        for page in range(1, MAX_PAGES + 1):
+            ids, last = listing(base, sec, page)
+            log(" ", SEC_AR[sec], "صفحة", page, "—", len(ids), "عمل")
+            for u in ids:
+                if total_new >= MAX_ITEMS:
+                    break
+                seen += 1
+                info = item_info(u)
+                if not info:
+                    continue
+                if take(info, sec) == "new":
+                    total_new += 1
+                time.sleep(0.5)
+            if total_new >= MAX_ITEMS or page >= last:
+                break
+    cfg_set(lastAt=int(time.time() * 1000), lastSeen=seen, lastAdded=total_new,
+            lastNote="" if total_new else "مفيش جديد")
+    log("خلص، شاف %d وضاف %d" % (seen, total_new))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
