@@ -10,7 +10,7 @@
 التكرار ممنوع: مفتاح الكتالوج = sha1(اسم مُطبَّع|سنة|نوع) وأول حاجة بتتكتب هي اللي بتكسب،
 فالحارس الأول والتالت بيتشاركوا نفس المفتاح — اللي اتنزّل مرة مش هيتنزّل تاني.
 """
-import json, os, re, sys, time, hashlib, urllib.request, urllib.error, urllib.parse, unicodedata
+import json, os, re, ssl, sys, time, hashlib, urllib.request, urllib.error, urllib.parse, unicodedata
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
       "Accept-Language": "ar,en;q=0.8"}
@@ -70,7 +70,8 @@ def head_ok(url, referer=None):
             hh["Range"] = "bytes=0-0"
         try:
             r = urllib.request.Request(q(url), headers=hh)
-            with urllib.request.urlopen(r, timeout=40) as f:
+            ctx = ssl._create_unverified_context()
+            with urllib.request.urlopen(r, timeout=40, context=ctx) as f:
                 code = f.status
                 cr = f.headers.get("Content-Range") or ""
                 cl = f.headers.get("Content-Length") or "0"
@@ -151,7 +152,19 @@ def fs_get_fields(path):
 
 
 def cfg():
-    return fs_get_fields("config/akwam")
+    c = fs_get_fields("config/akwam")
+    if not c:
+        local = os.environ.get("AKWAM_CFG_JSON") or ""
+        if local:
+            try:
+                return json.loads(local)
+            except Exception:
+                pass
+        fs_set("config/akwam", {"on": False, "oldOn": False, "nameOn": False,
+                                "url1": "https://akwam.ss", "s_am": True, "s_fm": True,
+                                "s_as": True, "s_fs": True, "oldPages": "{}"})
+        log("عملت config/akwam (الحارس واقف — شغّله من التطبيق)")
+        return fs_get_fields("config/akwam")
 
 
 def cfg_set(**kw):
@@ -270,14 +283,16 @@ def take(info, sec):
     if not info["dls"]:
         log("   ! مفيش صفحات تحميل:", info["title"])
         return "none"
-    dls = sorted(info["dls"], key=lambda d: -d["size_mb"])[:4]
+    # أعلى جودة = أكبر ملف حقيقي بيفتح. الحجم هو الإشارة الأصدق (بعض السيرفرات بتحط الجودة
+    # في الاسم وبعضها لأ)، وترتيب الجودة بيكسر التعادل.
+    dls = sorted(info["dls"], key=lambda d: -d["size_mb"])[:5]
     best, link, size = None, "", 0
     for d in dls:
         l = direct_link(d["page"], info["url"])
         if not l:
             continue
         ok, total, ctype = head_ok(l, referer=info["url"])
-        if ok and (qrank(l) > (qrank(best["link"]) if best else -1)):
+        if ok and (total > size or (total == size and qrank(l) > (qrank(best["link"]) if best else -1))):
             best, link, size = {"link": l, "q": qrank(l)}, l, total
         time.sleep(1)
     if not best:
@@ -384,15 +399,18 @@ def main():
     if not c:
         log("config/akwam مش موجود")
         return 0
-    base = base_url(c)
-    sig = learn((c.get("sample") or "").strip())
+    gk = {"auto": "1", "old": "3", "name": "2"}.get(MODE, "1")
+    gurl = (c.get("url" + gk) or c.get("url") or "https://akwam.ss").rstrip("/")
+    base = gurl
+    sig = learn((c.get("sample" + gk) or c.get("sample") or "").strip())
     akwam_src = root_of(base) == "akwam.ss"
     if not akwam_src and not sig:
         log("مصدر جديد من غير لينك نموذج — حط لينك واحد من المصدر في خانة sample وأنا أتعلمه")
         return 0
-    on = c.get("on") is True or c.get("on") == "true"
-    old_on = c.get("oldOn") is True or c.get("oldOn") == "true"
-    name_on = c.get("nameOn") is True or c.get("nameOn") == "true"
+    force = os.environ.get("FORCE") == "1"
+    on = c.get("on") is True or c.get("on") == "true" or (force and MODE == "auto")
+    old_on = c.get("oldOn") is True or c.get("oldOn") == "true" or (force and MODE == "old")
+    name_on = c.get("nameOn") is True or c.get("nameOn") == "true" or (force and MODE == "name")
     req = (c.get("nameReq") or "").strip()
 
     if MODE == "name" or (name_on and req and (c.get("nameState") in (None, "", "queued"))):

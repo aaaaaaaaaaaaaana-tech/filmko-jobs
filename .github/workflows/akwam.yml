@@ -7,6 +7,14 @@ on:
         description: "auto = new items, old = backlog, name = by name"
         required: false
         default: "auto"
+      max:
+        description: "max new items this run"
+        required: false
+        default: "12"
+      force:
+        description: "1 = run even if the guard switch is off (for testing)"
+        required: false
+        default: "0"
   schedule:
     - cron: "17 */2 * * *"   # كل ساعتين، على الدقيقة 17
 permissions:
@@ -24,7 +32,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       MODE: ${{ inputs.mode || 'auto' }}
-      MAX_ITEMS: ${{ vars.AKWAM_MAX_ITEMS || '12' }}
+      MAX_ITEMS: ${{ inputs.max || '12' }}
+      FORCE: ${{ inputs.force || '0' }}
     steps:
       - uses: actions/checkout@v4
       - name: run
