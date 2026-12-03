@@ -267,11 +267,14 @@ def dispatched_before(item_id):
         return False
 
 
-def dispatch(item_id, url):
+def dispatch(item_id, url, referer=""):
     if DRY:
         log("    [dry] dispatch", item_id, url[:70])
         return True
-    body = json.dumps({"ref": "main", "inputs": {"id": item_id, "url": url}}).encode()
+    ins = {"id": item_id, "url": url}
+    if referer:
+        ins["referer"] = q(referer)      # سيرفرات الملفات بترفض من غير Referer
+    body = json.dumps({"ref": "main", "inputs": ins}).encode()
     u = "https://api.github.com/repos/%s/actions/workflows/fetch.yml/dispatches" % REPO
     r = urllib.request.Request(u, data=body, method="POST",
                                headers={"Authorization": "Bearer " + GH, "Accept": "application/vnd.github+json",
@@ -311,7 +314,7 @@ def take(info, sec):
     if dispatched_before("ak" + k[:10]):
         log("   = اتبعت قبل كده:", info["title"])
         return "dup"
-    if not dispatch("ak" + k[:10], link):
+    if not dispatch("ak" + k[:10], link, info["url"]):
         return "err"
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
                             "src": sec, "link": link, "size": size, "at": int(time.time() * 1000),
@@ -395,7 +398,7 @@ def take_generic(page_url, sig, sec):
     if not ok:
         log("   ! اللينك مش شغال:", info["title"])
         return "dead"
-    if not dispatch("ak" + k[:10], link):
+    if not dispatch("ak" + k[:10], link, info["url"]):
         return "err"
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
                             "src": sec, "link": link, "size": total,
