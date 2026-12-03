@@ -105,6 +105,21 @@ jobs:
             done
             return 1
           }
+          # أكوام بيدي لينكات ملفات بتخلص بعد دقايق. لو الرابط صفحة تحميل على أكوام،
+          # بنطلع اللينك المباشر هنا لحظة التنزيل نفسها — مش وقت ما الحارس شافه.
+          case "$URL" in
+            *akwam.ss/download/*)
+              echo "akwam download page: resolving a fresh direct link at download time"
+              FRESH="$(curl -sSLk --max-time 60 -A "filmko-fetch/1.0" -e "${REFERER:-https://akwam.ss/}" "$URL" \
+                | grep -oE 'https://[a-z0-9.]*dl365s\.com/[^"<> ]+\.(mp4|mkv|m4v)' | head -1)"
+              if [ -n "$FRESH" ]; then
+                echo "fresh link: $(printf '%s' "$FRESH" | cut -c1-90)"
+                URL="$FRESH"
+              else
+                echo "no fresh link on that page, continuing with the url as given"
+              fi
+              ;;
+          esac
           get_http() {
             local u ok=0
             while IFS= read -r u; do

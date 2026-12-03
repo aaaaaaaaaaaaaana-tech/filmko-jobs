@@ -306,7 +306,7 @@ def take(info, sec):
             continue
         ok, total, ctype = head_ok(l, referer=info["url"])
         if ok and (total > size or (total == size and qrank(l) > (qrank(best["link"]) if best else -1))):
-            best, link, size = {"link": l, "q": qrank(l)}, l, total
+            best, link, size = {"link": l, "q": qrank(l), "page": d["page"]}, l, total
         time.sleep(1)
     if not best:
         log("   ! اللينك مش شغال:", info["title"])
@@ -314,11 +314,11 @@ def take(info, sec):
     if dispatched_before("ak" + k[:10]):
         log("   = اتبعت قبل كده:", info["title"])
         return "dup"
-    if not dispatch("ak" + k[:10], link, info["url"]):
+    if not dispatch("ak" + k[:10], best["page"], info["url"]):
         return "err"
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
-                            "src": sec, "link": link, "size": size, "at": int(time.time() * 1000),
-                            "state": "queued"})
+                            "src": sec, "link": link, "page": best["page"], "size": size,
+                            "at": int(time.time() * 1000), "state": "queued"})
     log("   + اتاخد:", info["title"], info["year"], "—", round(size / 1048576), "MB —", link[:60])
     return "new"
 
@@ -398,7 +398,7 @@ def take_generic(page_url, sig, sec):
     if not ok:
         log("   ! اللينك مش شغال:", info["title"])
         return "dead"
-    if not dispatch("ak" + k[:10], link, info["url"]):
+    if not dispatch("ak" + k[:10], link, page_url):
         return "err"
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
                             "src": sec, "link": link, "size": total,
