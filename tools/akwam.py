@@ -151,20 +151,30 @@ def fs_get_fields(path):
     return out
 
 
+DEFAULTS = {"on": False, "oldOn": False, "nameOn": False,
+            "url1": "https://akwam.ss", "url2": "https://akwam.ss", "url3": "https://akwam.ss",
+            "s_am": True, "s_fm": True, "s_as": True, "s_fs": True, "oldPages": "{}"}
+
+
 def cfg():
+    """إعدادات الحراس. لو المستند مش موجود بنعمله بقيم آمنة (الحارس واقف)، ولو الكتابة
+    فشلت بنكمل بالقيم الافتراضية بدل ما الحراس يقفوا من غير سبب."""
     c = fs_get_fields("config/akwam")
-    if not c:
-        local = os.environ.get("AKWAM_CFG_JSON") or ""
-        if local:
-            try:
-                return json.loads(local)
-            except Exception:
-                pass
-        fs_set("config/akwam", {"on": False, "oldOn": False, "nameOn": False,
-                                "url1": "https://akwam.ss", "s_am": True, "s_fm": True,
-                                "s_as": True, "s_fs": True, "oldPages": "{}"})
+    if c:
+        return c
+    local = os.environ.get("AKWAM_CFG_JSON") or ""
+    if local:
+        try:
+            return json.loads(local)
+        except Exception:
+            pass
+    fs_set("config/akwam", DEFAULTS, merge=False)
+    c = fs_get_fields("config/akwam")
+    if c:
         log("عملت config/akwam (الحارس واقف — شغّله من التطبيق)")
-        return fs_get_fields("config/akwam")
+        return c
+    log("تحذير: مقدرتش أكتب config/akwam — شغال بالقيم الافتراضية (أكوام، الأقسام الأربعة)")
+    return dict(DEFAULTS)
 
 
 def cfg_set(**kw):
