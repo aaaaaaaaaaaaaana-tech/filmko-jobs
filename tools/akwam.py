@@ -358,6 +358,66 @@ def make_title(item_id, info, meta, sec):
         return False
 
 
+
+def fs_query(coll, limit=200):
+    """كل مستندات كولكشن (للتصحيح الذاتي: نشوف اللي اتاخد واتنشر فعلاً)"""
+    if not (PROJ and TOK):
+        return []
+    url = ("https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents:runQuery" % PROJ)
+    body = {"structuredQuery": {"from": [{"collectionId": coll}], "limit": limit}}
+    r = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                               headers={"Authorization": "Bearer " + TOK, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=30) as f:
+            rows = json.loads(f.read().decode() or "[]")
+        out = []
+        for row in rows:
+            d = row.get("document")
+            if not d:
+                continue
+            doc_id = d["name"].split("/")[-1]
+            fields = {k: list(v.values())[0] for k, v in (d.get("fields") or {}).items()}
+            out.append((doc_id, fields))
+        return out
+    except Exception as e:
+        log("  ! query", coll, str(e)[:60])
+        return []
+
+
+def fs_del(path):
+    if DRY or not (PROJ and TOK):
+        return
+    url = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/%s" % (PROJ, path)
+    r = urllib.request.Request(url, method="DELETE", headers={"Authorization": "Bearer " + TOK})
+    try:
+        urllib.request.urlopen(r, timeout=20)
+    except Exception:
+        pass
+
+
+def reconcile():
+    """تصحيح ذاتي: كل اللي في الكتالوج بيتشاف على الحقيقة."""
+    rows = fs_query("catalog")
+    if not rows:
+        return
+    fixed = 0
+    for doc_id, f in rows:
+        if str(f.get("state")) == "done":
+            continue
+        item_id = "ak" + doc_id[:10]
+        st = fs_get_fields("pjstatus/" + item_id)
+        state = str(st.get("state") or "")
+        title = fs_get_fields("titles/" + item_id)
+        if title and str(title.get("published")).lower() == "true":
+            fs_set("catalog/" + doc_id, {"state": "done"})
+            fixed += 1
+            continue
+        if state in ("failed", "error") or (state == "ok" and not title):
+            fs_del("catalog/" + doc_id)
+            fixed += 1
+    if fixed:
+        log("تصحيح ذاتي: ظبطت %d عمل في الكتالوج" % fixed)
+
 def take(info, sec):
     """عمل واحد: كتالوج → أعلى جودة → تأكيد الملف → إرسال للمهام"""
     k = cat_key(info["title"], info["year"], info["kind"])
@@ -587,6 +647,10 @@ def main():
     if not preflight(c):
         cfg_set(lastAt=int(time.time() * 1000), lastNote="الكتالوج مش شغال — وقفت من غير ما أنزّل حاجة")
         return 0
+    try:
+        reconcile()
+    except Exception as e:
+        log("! تصحيح ذاتي:", str(e)[:80])
     log("حارس الجديد" + ("" if akwam_src else " — مصدر متعلم: " + str(sig.get("host"))))
     total_new, seen = 0, 0
     if not akwam_src:
