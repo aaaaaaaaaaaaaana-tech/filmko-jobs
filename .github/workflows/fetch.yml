@@ -280,7 +280,7 @@ jobs:
               ghx() { local i="$1"; shift; GH_TOKEN="${FLEET_T[$i]}" gh "$@"; }
               LIVE=(); SKIP_DISP=0
               # استكمال: لو الـrelease المؤقت فيه قطع خلصت فعلاً (done-N.txt)، منمسحهاش ومنعيدش الشغل.
-              PRE="$(for i in "${!FLEET_R[@]}"; do ghx "$i" release view "$TAGP" -R "${FLEET_R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u)"
+              PRE="$(for i in "${!FLEET_R[@]}"; do ghx "$i" release view "$TAGP" -R "${FLEET_R[$i]}" --json assets -q '.assets[].name' 2>/dev/null || true; done | sort -u)"
               PREDONE="$(printf '%s\n' "$PRE" | grep -cE '^done-[0-9]+\.txt$' || true)"; case "$PREDONE" in ''|*[!0-9]*) PREDONE=0 ;; esac
               if [ "$PREDONE" -ge "$NSEG" ]; then
                 echo "resume: $PREDONE/$NSEG slice(s) already finished in the part release — keeping them, no re-download"
