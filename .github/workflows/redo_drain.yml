@@ -19,7 +19,7 @@ jobs:
       RD: ${{ secrets.GH_RD1 || secrets.GH_PAT || github.token }}
       REPO: ${{ github.repository }}
       T0: "2026-12-04T18:45:00Z"
-      CAP: "6"
+      CAP: "20"
     steps:
       - uses: actions/checkout@v4
       - name: re-fetch orphaned works from tools/redo_queue.tsv in order, keeping at most CAP fetches in flight (no Firestore needed)
