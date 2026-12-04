@@ -1,0 +1,30 @@
+name: fleet check
+run-name: fleet check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: check
+        run: |
+          set -u
+          node tools/gh_fleet.mjs > /tmp/f.txt 2>/dev/null || true
+          echo "enabled github rows: $(grep -c . /tmp/f.txt || true)"
+          while IFS='|' read -r fr ft; do
+            [ -n "$ft" ] || continue
+            echo "::add-mask::$ft"
+            u=$(curl -s -H "Authorization: Bearer $ft" https://api.github.com/user | jq -r '.login // "?"')
+            c1=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" https://api.github.com/user)
+            c2=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/workflows/encode_seg.yml")
+            c3=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/permissions")
+            rl=$(curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs?per_page=3" | jq -r '[.workflow_runs[]?|"\(.name):\(.status)/\(.conclusion)"]|join(",")')
+            echo "repo=$fr login=$u user=$c1 encode_seg=$c2 actions_perm=$c3 recent_runs=[$rl]"
+          done < /tmp/f.txt
