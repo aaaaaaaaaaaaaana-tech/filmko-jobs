@@ -2,6 +2,8 @@ name: backfill titles
 run-name: backfill titles
 on:
   workflow_dispatch:
+    inputs:
+      id: { description: "title id (empty = all)", required: false, default: "" }
   schedule:
     - cron: "30 1 * * *"
 permissions:
@@ -28,7 +30,7 @@ jobs:
           selfheal_start backfill_titles.yml
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
-      - run: node tools/backfill_titles.mjs
+      - run: node tools/backfill_titles.mjs "${{ inputs.id }}"
       - name: self-heal (retry on latest main)
         if: failure()
         env:
