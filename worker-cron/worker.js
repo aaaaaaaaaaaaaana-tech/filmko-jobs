@@ -185,17 +185,8 @@ async function refreshAppBots(env) {
 }
 
 // The whole list: the app's bots (the ones the user adds) then the Worker's own secrets, deduped by token.
-let CTX = null;
-// Bot list: a cold isolate reads the last good list from KV (fast) instead of waiting on Firestore; the
-// Firestore refresh then runs in the background (stale-while-revalidate), so a stream never waits on it.
 async function tgBots(env) {
-  if (!ABOTS.ready && env.STATE) {
-    try { const j = await env.STATE.get("tg_app_bots"); if (j) { ABOTS.list = JSON.parse(j); ABOTS.ready = true; ABOTS.at = 0; } } catch (_) {}
-  }
-  if (Date.now() - ABOTS.at > ABOTS_TTL) {
-    const p = refreshAppBots(env);
-    if (ABOTS.ready && CTX) CTX.waitUntil(p); else await p;
-  }
+  if (Date.now() - ABOTS.at > ABOTS_TTL) await refreshAppBots(env);
   const seen = new Set();
   const out = [];
   for (const b of ABOTS.list.concat(envBots(env))) {
@@ -216,22 +207,13 @@ const TGCACHE = new Map(); // file id -> { at, url }: a Telegram file url is goo
                            // so resolving it again on every byte request only adds a round trip
 const TGMAN = new Map();   // ref -> { at, man }: the parsed manifest, so a seek does not refetch it
 const TGURL_TTL = 1800000; // 30 min, comfortably inside a file url's lifetime
-// Cache API copy shared by every isolate in the data centre (memory alone is per isolate, so a new isolate paid full price)
-async function cget(key) {
-  try { const r = await caches.default.match(new Request("https://filmko.cache/" + encodeURIComponent(key))); return r ? await r.text() : null; } catch (_) { return null; }
-}
-async function cput(key, text) {
-  try { await caches.default.put(new Request("https://filmko.cache/" + encodeURIComponent(key)), new Response(text, { headers: { "cache-control": "max-age=1500" } })); } catch (_) {}
-}
 
 async function tgUrl(env, fid, botIdx) {
   const k = (botIdx | 0) + ":" + fid;
   const hit = TGCACHE.get(k);
   if (hit && Date.now() - hit.at < TGURL_TTL) return hit.url;
-  const c = await cget("u|" + k);
-  if (c) { TGCACHE.set(k, { at: Date.now(), url: c }); return c; }
   const url = await resolveRef(env, "tg://" + fid, botIdx);
-  if (url) { TGCACHE.set(k, { at: Date.now(), url }); if (CTX) CTX.waitUntil(cput("u|" + k, url)); else await cput("u|" + k, url); }
+  if (url) TGCACHE.set(k, { at: Date.now(), url });
   return url;
 }
 
@@ -257,10 +239,8 @@ async function tgFile(env, ref) {
 async function tgManifest(env, ref) {
   const hit = TGMAN.get(ref);
   if (hit && Date.now() - hit.at < TGURL_TTL) return hit.man;
-  const c = await cget("m|" + ref);
-  if (c) { try { const man = JSON.parse(c); TGMAN.set(ref, { at: Date.now(), man }); return man; } catch (_) {} }
   const man = await partsOf(env, ref, false);
-  if (man) { TGMAN.set(ref, { at: Date.now(), man }); if (CTX) CTX.waitUntil(cput("m|" + ref, JSON.stringify(man))); }
+  if (man) TGMAN.set(ref, { at: Date.now(), man });
   return man;
 }
 
@@ -401,7 +381,12 @@ async function pickApk() {
   }
   return APK_MIRRORS[0];
 }
-const REPO = "gggggggggggnf-cpu/filmko-pipeline";  // the pipeline moved here; the old repo account is billing-blocked
+// The publish signal lives where publish_ext actually runs. The backup itself lives in its own repo,
+// because the pipeline repo has no backup workflow: pointing the trigger at the pipeline was a silent
+// no-op for every publish. BACKUP_REPO overrides the backup target without a code change.
+const REPO = "aaaaaaaaaaaaaana-tech/filmko-jobs";
+const BACKUP_REPO_DEFAULT = "aaaaaaaaaaaaaana-tech/filmko-backup-4";
+const backupRepo = (env) => String(env.BACKUP_REPO || BACKUP_REPO_DEFAULT);
 
 async function up(u) {
   try { const r = await fetch(u, { method: "GET", headers: { Range: "bytes=0-0" } }); return r.status >= 200 && r.status < 400; } catch { return false; }
@@ -412,28 +397,40 @@ async function health(env) {
   return { at: Date.now(), main: res[0], alt: res[1] };
 }
 
-// publish/video-add event: latest successful publish run on the videos repo is newer than the last backup mark
+// publish/video-add event: a successful publish run on the pipeline repo newer than the last backup mark.
+// Returns the run time to back up, or null. Every failure is recorded, never swallowed.
+async function setBackupState(env, o) {
+  try { await env.STATE.put("backup_state", JSON.stringify(o)); } catch (e) {}
+}
 async function needBackup(env) {
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
-  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/runs?status=success&per_page=5`, { headers: h });
-  if (!r.ok) return false;
+  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/runs?status=success&per_page=10`, { headers: h });
+  if (!r.ok) { await setBackupState(env, { at: Date.now(), ok: false, stage: "runs", err: "HTTP " + r.status, repo: REPO }); return null; }
   const runs = (await r.json()).workflow_runs || [];
-  const pub = runs.find(x => /publish|ext/i.test(x.name || ""));
-  if (!pub) return false;
+  const pub = runs.find(x => /publish/i.test(x.name || ""));
+  if (!pub) return null;
   const last = Number(await env.STATE.get("last_pub") || 0);
   const t = Date.parse(pub.updated_at);
-  if (t <= last) return false;
-  await env.STATE.put("last_pub", String(t));
-  return true;
+  if (!(t > last)) return null;
+  return t;
 }
 
-async function triggerBackup(env) {
+async function triggerBackup(env, t) {
+  const repo = backupRepo(env);
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
-  // backup lives with the pipeline now; if that repo has no backup workflow the trigger is skipped
-  // instead of being fired at a repo whose account cannot run jobs.
-  const wf = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/backup.yml`, { headers: h });
-  if (!wf.ok) { await env.STATE.put("backup_skip", String(Date.now())); return; }
-  await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/backup.yml/dispatches`, { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
+  const wf = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/backup.yml`, { headers: h });
+  if (!wf.ok) {
+    // visible, not silent: /status shows it and the same publish is retried on the next tick
+    await setBackupState(env, { at: Date.now(), ok: false, stage: "workflow", err: "backup.yml HTTP " + wf.status, repo, pub: t });
+    return;
+  }
+  const d = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/backup.yml/dispatches`, {
+    method: "POST", headers: h, body: JSON.stringify({ ref: "main", inputs: { force: "false" } }),
+  });
+  const ok = d.status === 204 || d.status === 201;
+  const body = ok ? "" : String(await d.text()).slice(0, 200);
+  await setBackupState(env, { at: Date.now(), ok, stage: "dispatch", status: d.status, err: body, repo, pub: t });
+  if (ok) await env.STATE.put("last_pub", String(t)); // only advance when the backup really started
 }
 
 export default {
@@ -444,11 +441,11 @@ export default {
       const j = JSON.stringify({ main: s.main, alt: s.alt });
       if (prev !== j) await env.STATE.put("health", JSON.stringify({ ...s })); // write only on change
     } else {
-      if (await needBackup(env)) await triggerBackup(env);
+      const t = await needBackup(env);
+      if (t) await triggerBackup(env, t);
     }
   },
-  async fetch(req, env, ctx) {
-    CTX = ctx;
+  async fetch(req, env) {
     const u = new URL(req.url);
     if (u.pathname === "/app.apk") return Response.redirect(await pickApk(), 302);
     if (u.pathname === "/status") {
@@ -459,6 +456,9 @@ export default {
       const bl = await tgBots(env);
       o.tg = { bots: bl.length, names: bl.map((x) => x.name), chats: bl.map((x) => x.chat), app: ABOTS.list.length, src: ABOTS.err ? "env_only" : "app+env" };
       if (ABOTS.err) o.tg.err = ABOTS.err;
+      o.backup = JSON.parse((await env.STATE.get("backup_state")) || "{}");
+      o.last_pub = Number((await env.STATE.get("last_pub")) || 0);
+      o.backup_repo = backupRepo(env);
       return new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
     }
     if (u.pathname === "/whoami") { // diagnostic: reports only what is wrong with the caller's own token
@@ -494,17 +494,11 @@ export default {
       const ref = u.searchParams.get("ref") || "";
       if (!ref.startsWith("tg://")) return new Response("bad ref", { status: 400 });
       let who;
-      const T0 = Date.now();
-      const partsP = tgFile(env, ref); // runs while the token is being verified; nothing is sent before auth passes
-      partsP.catch(() => {});
       try { who = await checkUser(u.searchParams.get("t")); }
       catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
       if (who !== "ok") return new Response("unauthorized", { status: 401 });
-      const tAuth = Date.now() - T0;
       try {
-        const parts = await partsP;
-        const tParts = Date.now() - T0;
-        if (parts && parts.length && !parts[0].url) { try { await tgUrl(env, parts[0].fid, parts[0].bot); } catch (_) {} }
+        const parts = await tgFile(env, ref);
         if (!parts || !parts.length) return deny("not_found", 404);
         const total = parts.reduce((a, p) => a + p.size, 0);
         let start = Number(u.searchParams.get("pos") || 0) || 0;
@@ -531,7 +525,6 @@ export default {
             "accept-ranges": "bytes",
             "content-range": `bytes ${start}-${end}/${total}`,
             "cache-control": "no-store",
-            "server-timing": `auth;dur=${tAuth}, parts;dur=${tParts}`,
           },
         });
       } catch (e) { return deny("stream_failed: " + String((e && e.message) || e), 502); }
@@ -548,10 +541,8 @@ export default {
         // must still get one: hand it /s, which streams the whole part-set as a single file with its own
         // 206 and Content-Range, so seeking and ranges keep working across part boundaries. /parts stays
         // for clients that want to assemble the parts themselves.
-        if (ref.startsWith("tg://") && (ref.split("/").pop() || "").startsWith("m:")) {
-          if (CTX) CTX.waitUntil((async () => { const ps = await tgFile(env, ref); if (ps && ps[0] && !ps[0].url) await tgUrl(env, ps[0].fid, ps[0].bot); })().catch(() => {}));
+        if (ref.startsWith("tg://") && (ref.split("/").pop() || "").startsWith("m:"))
           return Response.redirect(u.origin + "/s?ref=" + encodeURIComponent(ref) + "&t=" + encodeURIComponent(u.searchParams.get("t") || ""), 302);
-        }
         const direct = await resolveRef(env, ref);
         return direct ? Response.redirect(direct, 302) : new Response("resolve failed", { status: 502 });
       } catch { return new Response("resolve error", { status: 502 }); }
