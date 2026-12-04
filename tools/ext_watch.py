@@ -54,23 +54,25 @@ def main():
             for ed in docs(base + f"/titles/{tid}/episodes", t):
                 for i in ids_of(ed): work.setdefault(i, (tid, f"titles/{tid}/episodes/" + ed["name"].split("/")[-1]))
       except Exception as e: print("titles scan skipped (quota?):", e)
+    try:
+        _api = json.loads(gh("api", f"repos/{REPO}/releases?per_page=100", "--jq", "[.[]|{t:.tag_name,a:[.assets[].name]}]").stdout or "[]")
+    except Exception: _api = []
+    _ASSETS = {x["t"]: x["a"] for x in _api}; _TAGS = set(_ASSETS) | {r.get("tagName", "") for r in _rl}
     print('releases v-*:', len(ids), 'episodes:', sum(1 for x in ids if _EPRX.match(x)), 'films:', sum(1 for x in ids if _FILM.match(x)))
     for i in sorted(ids):
         if i in work: continue
         if _FILM.match(i):
             try: fs(base + "/titles/" + i, t)
             except Exception as _e:
-                print('DBG film', i, str(_e)[:60])
                 # قراءة واقفة (429): فيلم من الحارس عدّى بوابة TMDb وقت الإنشاء (release pg-<id>) يتنشر من غير قراءة
-                if "429" in str(_e) and gh("release", "view", "pg-" + i, "-R", REPO).returncode == 0:
+                if "429" in str(_e) and ("pg-" + i) in _TAGS:
                     print(i, "write-only publish (pregated)")
                 else: continue
             work[i] = (i, ""); server_items.add(i)
         elif _EPRX.match(i):
             try: f = fs(base + "/pjstatus/" + i, t).get("fields", {})
             except Exception as _e:
-                _r = gh("release", "view", "v-" + i, "-R", REPO, "--json", "assets", "-q", "[.assets[].name]|map(select(endswith(\".key\")))|length"); print('DBG ep', i, _r.returncode, _r.stdout.strip()[:20], _r.stderr.strip()[:120])
-                if "429" in str(_e) and gh("release", "view", "v-" + i, "-R", REPO, "--json", "assets", "-q", "[.assets[].name]|map(select(endswith(\".key\")))|length").stdout.strip() not in ("", "0"):
+                if "429" in str(_e) and any(a.endswith(".key") for a in _ASSETS.get("v-" + i, [])):
                     f = {"stage": {"stringValue": "fetch"}, "state": {"stringValue": "ok"}}
                 else: continue
             if f.get("stage", {}).get("stringValue") == "fetch" and f.get("state", {}).get("stringValue") == "ok":
