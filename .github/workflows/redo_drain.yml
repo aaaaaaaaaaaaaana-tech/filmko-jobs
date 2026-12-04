@@ -19,7 +19,7 @@ jobs:
       RD: ${{ secrets.GH_RD1 || secrets.GH_PAT || github.token }}
       REPO: ${{ github.repository }}
       T0: "2026-12-04T18:45:00Z"
-      CAP: "4"
+      CAP: "6"
     steps:
       - uses: actions/checkout@v4
       - name: re-fetch orphaned works from tools/redo_queue.tsv in order, keeping at most CAP fetches in flight (no Firestore needed)
@@ -46,5 +46,5 @@ jobs:
             [ -n "$ref" ] && args+=(-f "referer=$ref")
             GH_TOKEN="$WR" gh workflow run fetch.yml -R "$REPO" "${args[@]}" && { echo "dispatched $id"; n=$((n+1)); } || echo "dispatch failed $id"
             sleep 2
-          done < <(awk "NR%2==1" tools/redo_queue.tsv)
+          done < tools/redo_queue.tsv
           echo "dispatched $n, still queued $left"
