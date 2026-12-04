@@ -1,0 +1,43 @@
+name: publish-remote
+on:
+  workflow_dispatch:
+    inputs:
+      id: {required: true}
+      title_id: {required: false}
+      doc_path: {required: false}
+      name: {required: false}
+      dry_run: {type: boolean, default: false}
+      min_copies: {default: "1"}
+run-name: publish-remote ${{ inputs.id }}
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      ID: ${{ inputs.id }}
+      TITLE_ID: ${{ inputs.title_id }}
+      DOC_PATH: ${{ inputs.doc_path }}
+      DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+      MIN_COPIES: ${{ inputs.min_copies }}
+      REPO: aaaaaaaaaaaaaana-tech/filmko-jobs
+      NAME: ${{ inputs.name }}
+      EXT_DROP: gitlab,mediafire,hf
+      EXT_EXTRA: |
+        telegram|telegram|${{ secrets.TG_BOT_TOKEN }},${{ secrets.TG_BOT_TOKEN_2 }},${{ secrets.TG_BOT_TOKEN_3 }}|${{ secrets.TG_CHAT_ID }}
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      ENC_KEY_B64: ${{ secrets.ENC_KEY_B64 }}
+      TMDB_KEY: ${{ secrets.TMDB_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: aaaaaaaaaaaaaana-tech/filmko-jobs
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: publish
+        shell: bash
+        run: bash tools/publish_ext.sh

@@ -1,0 +1,48 @@
+name: replicate publish_remote
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'
+concurrency:
+  group: replicate
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  r:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ADEL: ${{ secrets.GH_RD1 }}
+      X: ${{ secrets.GH_EXTRA }}
+      S_FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      S_SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      S_ENC_KEY_B64: ${{ secrets.ENC_KEY_B64 }}
+      S_TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      S_TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+      S_TG_BOT_TOKEN_2: ${{ secrets.TG_BOT_TOKEN_2 }}
+      S_TG_BOT_TOKEN_3: ${{ secrets.TG_BOT_TOKEN_3 }}
+      S_TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      S_PACK_PASS: ${{ secrets.PACK_PASS }}
+      S_GH_PAT: ${{ secrets.GH_PAT }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: push publish_remote.yml and secrets to each account pipeline repo
+        run: |
+          set -u
+          printf '%s\n' "$ADEL" "$X" | while read -r t; do [ -n "$t" ] && echo "::add-mask::$t"; done
+          b64="$(base64 -w0 tools/publish_remote.tpl.yml)"
+          mapfile -t TOKS <<< "$(printf '%s\n' "$ADEL"; printf '%s\n' "$X")"
+          for t in "${TOKS[@]}"; do
+            [ -n "$t" ] || continue
+            OWN=$(GH_TOKEN="$t" gh api user -q .login 2>/dev/null) || { echo "invalid token"; continue; }
+            R="$OWN/filmko-pipeline"
+            GH_TOKEN="$t" gh api "repos/$R" -q .full_name >/dev/null 2>&1 || GH_TOKEN="$t" gh repo create "$R" --public >/dev/null || { echo "create failed $OWN"; continue; }
+            sha="$(GH_TOKEN="$t" gh api "repos/$R/contents/.github/workflows/publish_remote.yml" -q .sha 2>/dev/null || true)"
+            args=(-f message="publish remote" -f content="$b64"); [ -n "$sha" ] && args+=(-f sha="$sha")
+            GH_TOKEN="$t" gh api -X PUT "repos/$R/contents/.github/workflows/publish_remote.yml" "${args[@]}" -q .commit.sha >/dev/null || { echo "push failed $OWN"; continue; }
+            for n in FIREBASE_SA SEAL_KEY ENC_KEY_B64 TMDB_KEY TG_BOT_TOKEN TG_BOT_TOKEN_2 TG_BOT_TOKEN_3 TG_CHAT_ID PACK_PASS GH_PAT; do
+              v="S_$n"; printf '%s' "${!v}" | GH_TOKEN="$t" gh secret set "$n" -R "$R" || echo "secret $n failed $OWN"
+            done
+            echo "replicated $OWN"
+          done
