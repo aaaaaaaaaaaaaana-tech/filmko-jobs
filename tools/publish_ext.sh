@@ -246,7 +246,10 @@ fspatch "$TARGET_DOC?$mask" "{\"fields\":$fields}"
 case "$mask" in *published*) fspatch "$TARGET_DOC?updateMask.fieldPaths=createdAt" "{\"fields\":{\"createdAt\":{\"integerValue\":\"$(( $(date +%s) * 1000 + 864000000 ))\"}}}" && echo "createdAt bumped (published first)" || echo "WARN: createdAt bump failed" ;; esac
 
 # series: the first finished episode makes the (hidden) title visible; later episodes just appear under it.
-if [ -n "${DOC_PATH:-}" ] && command -v node >/dev/null 2>&1 && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ] && ! node "$SCRIPT_DIR"/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1; then
+# title-level TMDb marker (pg-<titleId>): created only after the title was verified complete straight from the TMDb API
+# (tools/offline_gate.sh), so the gate does not depend on Firestore reads while they answer 429.
+PG_TITLE=""; gh release view "pg-$PARENT_TITLE" -R "$REPO" >/dev/null 2>&1 && PG_TITLE=1 && echo "series TMDb gate already verified from TMDb (pg-$PARENT_TITLE): no Firestore read needed"
+if [ -z "$PG_TITLE" ] && [ -n "${DOC_PATH:-}" ] && command -v node >/dev/null 2>&1 && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ] && ! node "$SCRIPT_DIR"/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1; then
   node "$SCRIPT_DIR"/backfill_titles.mjs "$PARENT_TITLE" 2>&1 | tail -6 || true
   if ! node "$SCRIPT_DIR"/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1; then echo "GATE REJECT: series $PARENT_TITLE stays hidden, incomplete TMDb data: $(grep -o 'miss=.*' /tmp/gate.log | head -1)"; DOC_PATH_GATED=1; fi
 fi

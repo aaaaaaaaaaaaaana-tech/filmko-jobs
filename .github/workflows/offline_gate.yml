@@ -1,0 +1,31 @@
+name: offline gate
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  g:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: verify each series straight from TMDb (name, year, poster reachable, tv type) and mark it pg-<titleId>
+        run: |
+          set -u
+          echo "::add-mask::$TMDB_KEY"
+          ok=0; bad=0
+          while IFS=$'\t' read -r id tmdb yr; do
+            [ -n "$id" ] || continue
+            j=$(curl -s -m 20 "https://api.themoviedb.org/3/tv/$tmdb?api_key=$TMDB_KEY&language=ar")
+            name=$(echo "$j" | jq -r '.name // ""'); fy=$(echo "$j" | jq -r '(.first_air_date // "")[0:4]'); pp=$(echo "$j" | jq -r '.poster_path // ""')
+            pc=000; [ -n "$pp" ] && pc=$(curl -s -m 20 -o /dev/null -w '%{http_code}' "https://image.tmdb.org/t/p/w500$pp")
+            if [ -n "$name" ] && echo "$fy" | grep -Eq '^[0-9]{4}$' && [ "$pc" = 200 ]; then
+              gh release view "pg-$id" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "pg-$id" -R "$GITHUB_REPOSITORY" -t "pg-$id" -n "series verified complete from TMDb api" --prerelease >/dev/null
+              echo "OK   $id tmdb=$tmdb year=$fy poster=$pc"; ok=$((ok+1))
+            else
+              echo "FAIL $id tmdb=$tmdb name_set=$([ -n "$name" ] && echo y || echo n) year=$fy poster=$pc"; bad=$((bad+1))
+            fi
+          done < tools/offline_titles.tsv
+          echo "verified: $ok, incomplete (stay hidden): $bad"
