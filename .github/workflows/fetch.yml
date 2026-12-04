@@ -367,7 +367,7 @@ jobs:
                 # slice cap: at most SEGCAP encode-seg runs (all films, all accounts) at once, because every slice pulls
                 # the source file and the source host cuts connections when too many films hit it together.
                 # A detached run leaves the rest to seg_watch, which dispatches them as slots free up.
-                SEGCAP="${SEGCAP:-8}"; ACT=0
+                SEGCAP="${SEGCAP:-8}"; ACT=0   # initial dispatch stays at 8; seg_watch raises to 16 when the source is healthy
                 if [ "${DETACH:-0}" = 1 ]; then for a_ in "${LIVE[@]}"; do n_="$(ghx "$a_" run list -R "${FLEET_R[$a_]}" -w encode_seg.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$n_" in ''|*[!0-9]*) n_=0 ;; esac; ACT=$((ACT+n_)); done; fi
                 for ((si=0; si<NSEG; si++)); do
                   if printf '%s\n' "$HAVE0" | grep -qx "done-$si.txt"; then echo "  slice $si already finished, not re-dispatched"; disp=$((disp+1)); seg_dt[$si]=$(date +%s)

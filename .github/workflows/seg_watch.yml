@@ -9,7 +9,7 @@ on:
         description: "1 = one pass then exit (debug)"
         required: false
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "*/5 * * * *"
 permissions:
   contents: write
   actions: write
@@ -48,9 +48,15 @@ jobs:
             DETS="$(gh release list -L 100 --json tagName,createdAt -q '.[]|select(.tagName|startswith("det-"))|"\(.tagName) \(.createdAt|fromdateiso8601)"' 2>/dev/null || true)"
             if [ -z "$DETS" ]; then idle=$((idle+1)); [ "$idle" -ge 3 ] && break; sleep 20; continue; fi
             idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
-            SEGCAP=8; ACTIVE=0
-            for i in "${!R[@]}"; do n="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac; ACTIVE=$((ACTIVE+n)); done
-            echo "active slices (all films): $ACTIVE (cap $SEGCAP)"
+            # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
+            ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ)
+            for i in "${!R[@]}"; do
+              o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,conclusion,updatedAt -q '[ (map(select(.status!="completed"))|length), (map(select(.status=="completed" and .conclusion=="failure" and .updatedAt>"'"$CUT"'"))|length), (map(select(.conclusion=="success" and .updatedAt>"'"$CUT"'"))|length) ]|@tsv' 2>/dev/null || true)"
+              set -- $o; a="${1:-0}"; f="${2:-0}"; k="${3:-0}"; case "$a$f$k" in *[!0-9]*) a=0; f=0; k=0 ;; esac
+              ACTIVE=$((ACTIVE+a)); FAILS=$((FAILS+f)); OKS=$((OKS+k))
+            done
+            if [ "$FAILS" -ge 2 ] && [ $((FAILS*10)) -gt "$OKS" ]; then SEGCAP=8; else SEGCAP=16; fi
+            echo "active slices (all films): $ACTIVE (cap $SEGCAP, last20min ok=$OKS fail=$FAILS)"
             while read -r dtag dts; do
               [ -n "$dtag" ] || continue
               vid="${dtag#det-}"; TAG="v-$vid"
@@ -119,7 +125,7 @@ jobs:
               echo "$TAG: $nd/$nseg slices done"
             done <<< "$DETS"
             [ "${ONCE:-}" = 1 ] && break
-            sleep 45
+            sleep 25
           done
           # more detached films may remain: chain a fresh watcher (cron is the backup)
           if [ -n "$(gh release list -L 100 --json tagName -q '.[]|select(.tagName|startswith("det-"))|.tagName' 2>/dev/null)" ]; then gh workflow run seg_watch.yml >/dev/null 2>&1 || true; fi
