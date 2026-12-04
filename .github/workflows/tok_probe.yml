@@ -1,0 +1,23 @@
+name: tok probe
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - name: who owns each token and whether it can write (login and permission only, never the token)
+        env:
+          A: ${{ secrets.GH_PAT }}
+          B: ${{ secrets.GH_RD1 }}
+          C: ${{ secrets.GH_RD2 }}
+        run: |
+          for n in A B C; do
+            t="${!n}"; [ -n "$t" ] || { echo "$n empty"; continue; }
+            echo "::add-mask::$t"
+            l=$(curl -s -H "Authorization: Bearer $t" https://api.github.com/user | jq -r '.login // "invalid"')
+            echo "$n login=$l"
+            if [ "$l" != invalid ]; then
+              curl -s -H "Authorization: Bearer $t" "https://api.github.com/user/repos?per_page=100&affiliation=owner" | jq -r '.[]|select(.permissions.push==true)|.full_name' | head -12 | sed "s/^/  $n push: /"
+            fi
+          done
