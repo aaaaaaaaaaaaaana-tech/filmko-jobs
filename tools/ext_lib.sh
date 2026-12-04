@@ -22,7 +22,19 @@ ext_targets_effective() { # -> the EXT_TARGETS lines this run may use
     esac
     printf '%s\n' "$line"
   done <<< "${EXT_TARGETS:-}"
-  [ -n "${EXT_EXTRA:-}" ] && printf '%s\n' "$EXT_EXTRA"
+  # telegram bots the admin app holds (secrets/exttargets): every enabled row, with all of its
+  # tokens, so a bot added, replaced or switched off in the app's upload tab changes this run
+  # without touching a secret. When the app has rows, they replace the EXT_EXTRA telegram line.
+  local tgl=""
+  if [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ] && command -v node >/dev/null 2>&1 && [ -f tools/tg_bots.mjs ]; then
+    tgl="$(node tools/tg_bots.mjs 2>/dev/null || true)"
+  fi
+  if [ -n "$tgl" ]; then
+    printf '%s\n' "$tgl"
+    printf '%s\n' "${EXT_EXTRA:-}" | grep -v '^telegram|' || true
+  else
+    [ -n "${EXT_EXTRA:-}" ] && printf '%s\n' "$EXT_EXTRA"
+  fi
   return 0
 }
 
