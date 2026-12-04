@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# refill.sh - keep the pipeline at the user's limit of 3 films in flight: when fewer than 3 films are between "started" and
+# refill.sh - keep the pipeline at the user's limit of 6 films (doubled from 3 at 16:14) in flight: when fewer than 6 films are between "started" and
 # "published", start the akwam auto guard for the missing number (the guard itself still caps at 3 and respects its switch).
 # Counts films as the union of det-* releases, v-* releases younger than 2 h (waiting to publish), running fetch and running publish-ext runs.
 # Uses only this repo's own token (a handful of calls per pass). DRY=1 prints only.
 set -u
-REPO="${REPO:?}"; CAPF=3
+REPO="${REPO:?}"; CAPF=6
 ids="$( { gh release list -R "$REPO" -L 100 --json tagName,createdAt -q '.[]|select(.tagName|test("^(det|v)-"))|select(.tagName|startswith("det-") or (.createdAt > "'"$(date -u -d '-120 min' +%Y-%m-%dT%H:%M:%SZ)"'"))|.tagName' 2>/dev/null | sed -E 's/^(det|v)-//'
           gh run list -R "$REPO" -w fetch.yml -L 40 --json status,displayTitle -q '.[]|select(.status!="completed")|.displayTitle' 2>/dev/null | awk '{print $2}'
           gh run list -R "$REPO" -w publish_ext.yml -L 40 --json status,displayTitle -q '.[]|select(.status!="completed")|.displayTitle' 2>/dev/null | awk '{print $2}'; } | grep -E '^ak[0-9a-f]+$' | sort -u)"

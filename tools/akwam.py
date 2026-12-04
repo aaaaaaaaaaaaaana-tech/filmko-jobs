@@ -32,6 +32,10 @@ SEC_AR = {"am": "أفلام عربي", "fm": "أفلام أجنبي", "as": "م�
 if not _series_on():
     SEC = {k: v for k, v in SEC.items() if k in ("am", "fm")}
     SEC_AR = {k: v for k, v in SEC_AR.items() if k in ("am", "fm")}
+# empty/weak sections first (library 16:14: ar_series 0, fo_series 1, fo_movie 3, ar_movie 22): series first, then foreign films
+_ORDER = ["as", "fs", "fm", "am"]
+SEC = {k: SEC[k] for k in _ORDER if k in SEC}
+SEC_AR = {k: SEC_AR[k] for k in _ORDER if k in SEC_AR}
 MAX_ITEMS = int(os.environ.get("MAX_ITEMS", "25"))     # أقصى عدد أعمال جديدة في التشغيلة
 MAX_PAGES = int(os.environ.get("MAX_PAGES", "3"))      # صفحات لكل قسم في وضع الجديد
 DRY = os.environ.get("DRY") == "1"
@@ -1348,7 +1352,7 @@ def main():
 
     log("حارس الجديد" + ("" if akwam_src else " — مصدر متعلم: " + str(sig.get("host"))))
     total_new, seen = 0, 0
-    CAP = min(MAX_ITEMS, 3)    # أقصى 3 أعمال جديدة في الدورة: بيمنع تزاحم المكنات
+    CAP = min(MAX_ITEMS, 6)    # أقصى 6 أعمال جديدة في الدورة (المستخدم ضاعف الحد من 3 لـ6 الساعة 4:14)
     if akwam_src and _series_on() and not os.environ.get("ONLY_URL"):
         # أولوية للمسلسلات الناقصة (موسم/حلقات لسه ما نزلتش بالترتيب) قبل أي فيلم جديد
         for _, f in (fs_query("catalog") or []):
@@ -1377,32 +1381,35 @@ def main():
                 sig=json.dumps(sig), lastNote="" if total_new else "مفيش جديد")
         log("خلص (مصدر متعلم)، شاف %d وضاف %d" % (seen, total_new))
         return 0
-    for sec in SEC:
-        if not (c.get("s_" + sec) is True or c.get("s_" + sec) == "true"):
-            continue
-        for page in range(1, MAX_PAGES + 1):
-            ids, last = listing(base, sec, page)
-            if os.environ.get("ONLY_URL"):   # تجربة: الحارس التلقائي يعالج عمل واحد بعينه بس
-                ids = [os.environ["ONLY_URL"]] if (sec == list(SEC)[0] and page == 1) else []
-            log(" ", SEC_AR[sec], "صفحة", page, "—", len(ids), "عمل")
-            for ui, u in enumerate(ids):
-                if total_new >= CAP:
-                    left = len(ids) - ui
-                    log("   = متأجل لحد الدورة الجاية: %d عمل (الحد %d أعمال جديدة في الدورة)" % (left, CAP))
-                    applog("defer-%d" % int(time.time() // 600), "متأجل لحد الدورة الجاية: %d عمل (الحد %d في الدورة)" % (left, CAP))
+    # two passes: first at most 2 new works per section (so every section, series first, gets its share), then fill up to CAP
+    for QUOTA in (2, CAP):
+        for sec in SEC:
+            if not (c.get("s_" + sec) is True or c.get("s_" + sec) == "true"):
+                continue
+            sec_start = total_new
+            for page in range(1, MAX_PAGES + 1):
+                ids, last = listing(base, sec, page)
+                if os.environ.get("ONLY_URL"):   # تجربة: الحارس التلقائي يعالج عمل واحد بعينه بس
+                    ids = [os.environ["ONLY_URL"]] if (sec == list(SEC)[0] and page == 1) else []
+                log(" ", SEC_AR[sec], "صفحة", page, "—", len(ids), "عمل")
+                for ui, u in enumerate(ids):
+                    if total_new >= CAP or total_new - sec_start >= QUOTA:
+                        left = len(ids) - ui
+                        log("   = متأجل لحد الدورة الجاية: %d عمل (الحد %d أعمال جديدة في الدورة)" % (left, CAP))
+                        applog("defer-%d" % int(time.time() // 600), "متأجل لحد الدورة الجاية: %d عمل (الحد %d في الدورة)" % (left, CAP))
+                        break
+                    seen += 1
+                    try:
+                        info = item_info(u)
+                        if not info:
+                            continue
+                        if take(info, sec) == "new":
+                            total_new += 1
+                    except Exception as e:
+                        log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
+                    time.sleep(0.5)
+                if total_new >= CAP or total_new - sec_start >= QUOTA or page >= last:
                     break
-                seen += 1
-                try:
-                    info = item_info(u)
-                    if not info:
-                        continue
-                    if take(info, sec) == "new":
-                        total_new += 1
-                except Exception as e:
-                    log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
-                time.sleep(0.5)
-            if total_new >= CAP or page >= last:
-                break
     cfg_set(lastAt=int(time.time() * 1000), lastSeen=seen, lastAdded=total_new,
             lastNote="" if total_new else "مفيش جديد", health=int(time.time() * 1000))
     log("خلص، شاف %d وضاف %d" % (seen, total_new))
