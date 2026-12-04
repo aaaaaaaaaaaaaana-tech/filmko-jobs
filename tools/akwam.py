@@ -154,6 +154,33 @@ def fs_set(path, m, merge=True):
     return fs(path, "PATCH", {"fields": fields})
 
 
+def fs_claim(key):
+    """قفل ذرّي: إنشاء مستند claims/<key> — لو موجود (409) يبقى حارس تاني أخد العمل في نفس اللحظة."""
+    if DRY or not (PROJ and TOK):
+        return True
+    url = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/claims?documentId=%s" % (PROJ, key)
+    body = json.dumps({"fields": {"at": fsv(int(time.time() * 1000)), "by": fsv(MODE)}}).encode()
+    r = urllib.request.Request(url, data=body, method="POST", headers={"Authorization": "Bearer " + TOK, "Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(r, timeout=30).read()
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code == 409:
+            return False
+        log("  ! claim", e.code)
+        return True
+    except Exception as e:
+        log("  ! claim", e)
+        return True
+
+
+def fs_unclaim(key):
+    try:
+        fs("claims/" + key, "DELETE")
+    except Exception:
+        pass
+
+
 def fs_get_fields(path):
     d = fs(path)
     if not d or "fields" not in d:
@@ -709,11 +736,15 @@ def take(info, sec):
         log("   = اتبعت قبل كده:", info["title"])
         return "dup"
     item_id = "ak" + k[:10]
+    if not fs_claim(k):
+        log("   = حارس تاني أخد نفس العمل في نفس اللحظة:", info["title"])
+        return "dup"
     meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
     if not meta:
         log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- هيتنشر بالاسم بس")
     make_title(item_id, info, meta, sec)
     if not dispatch(item_id, best["page"], info["url"]):
+        fs_unclaim(k)
         return "err"
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
                             "src": sec, "link": link, "page": best["page"], "size": size,
@@ -967,7 +998,7 @@ def main():
         for page in range(1, MAX_PAGES + 1):
             ids, last = listing(base, sec, page)
             if os.environ.get("ONLY_URL"):   # تجربة: الحارس التلقائي يعالج عمل واحد بعينه بس
-                ids = [os.environ["ONLY_URL"]] if (sec == SEC[0] and page == 1) else []
+                ids = [os.environ["ONLY_URL"]] if (sec == list(SEC)[0] and page == 1) else []
             log(" ", SEC_AR[sec], "صفحة", page, "—", len(ids), "عمل")
             for u in ids:
                 if total_new >= MAX_ITEMS:
