@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Provision every enabled GitHub account row: repo exists, tree pushed, Actions secrets set.
+Input: /tmp/fleet.txt lines "owner/repo|token". Secrets come from the env (never printed)."""
+import base64, json, os, subprocess, sys, urllib.request, urllib.error, tempfile, shutil
+
+def api(tok, method, path, body=None):
+    r = urllib.request.Request("https://api.github.com" + path, method=method,
+        data=(json.dumps(body).encode() if body is not None else None),
+        headers={"Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=40) as f:
+            t = f.read().decode()
+            return f.status, (json.loads(t) if t else {})
+    except urllib.error.HTTPError as e:
+        try: return e.code, json.loads(e.read().decode())
+        except Exception: return e.code, {}
+    except Exception:
+        return -1, {}
+
+def enc(pubkey_b64, value):
+    from nacl import public, encoding
+    pk = public.PublicKey(pubkey_b64.encode(), encoding.Base64Encoder())
+    return base64.b64encode(public.SealedBox(pk).encrypt(value.encode())).decode()
+
+SECS = ["FIREBASE_SA", "SEAL_KEY", "TMDB_KEY"]
+rows = [l.strip().split("|", 1) for l in open("/tmp/fleet.txt") if "|" in l]
+ok_all = True
+for repo, tok in rows:
+    owner, name = repo.split("/", 1)
+    s, u = api(tok, "GET", "/user")
+    if s != 200:
+        print(f"[{repo}] token not valid ({s}) - skipped"); ok_all = False; continue
+    if u.get("login", "").lower() != owner.lower():
+        print(f"[{repo}] token belongs to another account than the repo owner - skipped"); ok_all = False; continue
+    s, _ = api(tok, "GET", f"/repos/{repo}")
+    if s == 404:
+        s, _ = api(tok, "POST", "/user/repos", {"name": name, "private": False, "auto_init": False, "description": "filmko worker"})
+        print(f"[{repo}] created ({s})")
+        if s not in (200, 201): ok_all = False; continue
+    elif s != 200:
+        print(f"[{repo}] cannot read repo ({s})"); ok_all = False; continue
+    # push the current tree (one orphan commit, force) so the workflows match filmko-jobs exactly
+    d = tempfile.mkdtemp()
+    try:
+        subprocess.run(["bash", "-c", f"cp -r . {d}/t && rm -rf {d}/t/.git"], check=True)
+        t = d + "/t"
+        env = dict(os.environ, GIT_AUTHOR_NAME="filmko", GIT_AUTHOR_EMAIL="f@f", GIT_COMMITTER_NAME="filmko", GIT_COMMITTER_EMAIL="f@f")
+        run = lambda *a: subprocess.run(a, cwd=t, env=env, capture_output=True, text=True)
+        run("git", "init", "-q", "-b", "main"); run("git", "add", "-A"); run("git", "commit", "-qm", "sync from filmko-jobs")
+        run("git", "remote", "add", "o", f"https://x-access-token:{tok}@github.com/{repo}.git")
+        p = run("git", "push", "-q", "-f", "o", "main")
+        if p.returncode != 0:
+            print(f"[{repo}] push failed (token needs repo + workflow scopes?)"); ok_all = False; continue
+        print(f"[{repo}] tree pushed")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    s, pk = api(tok, "GET", f"/repos/{repo}/actions/secrets/public-key")
+    if s != 200: print(f"[{repo}] no secrets key ({s})"); ok_all = False; continue
+    for k in SECS:
+        v = os.environ.get(k, "")
+        if not v: print(f"[{repo}] {k} empty here - not set"); continue
+        s, _ = api(tok, "PUT", f"/repos/{repo}/actions/secrets/{k}", {"encrypted_value": enc(pk["key"], v), "key_id": pk["key_id"]})
+        print(f"[{repo}] secret {k}: {s}")
+    api(tok, "PUT", f"/repos/{repo}/actions/permissions", {"enabled": True, "allowed_actions": "all"})
+    for wf in ("fetch.yml", "encode_seg.yml"):
+        s, _ = api(tok, "GET", f"/repos/{repo}/actions/workflows/{wf}")
+        print(f"[{repo}] {wf}: {'present' if s == 200 else 'MISSING (%s)' % s}")
+        if s != 200: ok_all = False
+print("fleet rows:", len(rows), "all ok" if ok_all else "some need attention")

@@ -1,0 +1,31 @@
+name: acct sync
+run-name: acct sync
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "40 */6 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: acct-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      TMDB_KEY: ${{ secrets.TMDB_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: python3 -m pip install --quiet pynacl
+      - name: sync
+        run: |
+          set -u
+          node tools/gh_fleet.mjs > /tmp/fleet.txt || true
+          while IFS='|' read -r r t; do [ -n "$t" ] && echo "::add-mask::$t"; done < /tmp/fleet.txt
+          echo "accounts: $(grep -c '|' /tmp/fleet.txt || true)"
+          python3 tools/acct_sync.py
