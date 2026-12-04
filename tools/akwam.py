@@ -490,6 +490,7 @@ def tmdb_meta(title, year, kind, tid=None):
         return tmdb_full(tid, kind_k)
     q = re.sub(r"\b(19|20)\d{2}\b", "", title or "").strip()
     q = re.sub(r"(مترجم|مدبلج|كامل|HD|4K|1080p|720p)", "", q, flags=re.I).strip()
+    q = re.sub(r"\s*الموس[مي]\s+\S+(\s+\S+)?\s*$", "", q).strip() or q   # "... الموسم الثاني": الموسم مش جزء من اسم TMDb
     if not q:
         return {}
     try:
