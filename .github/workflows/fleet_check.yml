@@ -28,3 +28,17 @@ jobs:
             rl=$(curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs?per_page=3" | jq -r '[.workflow_runs[]?|"\(.name):\(.status)/\(.conclusion)"]|join(",")')
             echo "repo=$fr login=$u user=$c1 encode_seg=$c2 actions_perm=$c3 recent_runs=[$rl]"
           done < /tmp/f.txt
+      - name: rows (no credentials)
+        run: |
+          cat > /tmp/r.mjs <<'JS'
+          import { fsToken, fsClient, secretMap } from './tools/fs.mjs';
+          const { token, project } = await fsToken(process.env.FIREBASE_SA);
+          const db = fsClient(token, project);
+          const doc = await db.getDoc('secrets/exttargets');
+          console.log('doc exists:', !!doc);
+          const obj = doc ? (secretMap('exttargets', doc, process.env.SEAL_KEY) || {}) : {};
+          const rows = Array.isArray(obj.rows) ? obj.rows : [];
+          console.log('rows:', rows.length);
+          for (const r of rows) console.log('row', JSON.stringify({provider: r.provider, name: r.name || r.label || '', on: r.on, base: String(r.base||'').replace(/^https?:\/\//,''), hasCred: !!r.cred, ncred: String(r.cred||'').split(',').filter(Boolean).length}));
+          JS
+          cp /tmp/r.mjs ./r.mjs && node r.mjs
