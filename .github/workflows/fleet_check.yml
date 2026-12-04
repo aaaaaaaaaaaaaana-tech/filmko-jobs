@@ -56,7 +56,7 @@ jobs:
             if (sealed) for (const aad of ['secrets/' + id, id]) { try { data = sealDec(process.env.SEAL_KEY, aad, sealed); aadUsed = aad; break; } catch {} }
             const items = Array.isArray(data?.items) ? data.items : [];
             console.log('doc', id, 'exists', !!d, 'sealed', !!sealed, 'decoded', !!data, 'aad', aadUsed, 'items', items.length);
-            for (const it of items) console.log('item', id, JSON.stringify({ name: it.name, enabled: it.enabled, repo: it.extra && it.extra.repo, tokenLen: String(it.key || '').length }));
+            for (const it of items) { if (id==='src_video') { const tk=String(it.key||'').split(',')[0].trim(); const repo=String(it.extra&&it.extra.repo||''); const H={Authorization:'Bearer '+tk,Accept:'application/vnd.github+json'}; const g=async(u)=>{try{const r=await fetch('https://api.github.com'+u,{headers:H});return [r.status,await r.json().catch(()=>({}))]}catch(e){return [0,{}]}}; const [cu,ju]=await g('/user'); const [cr,jr]=await g('/repos/'+repo); const [cw]=await g('/repos/'+repo+'/actions/workflows/encode_seg.yml'); const [cf]=await g('/repos/'+repo+'/actions/workflows/fetch.yml'); console.log('check', JSON.stringify({name:it.name,enabled:it.enabled,user:cu,login:ju.login,repo:cr,private:jr.private,encode_seg:cw,fetch_yml:cf})); } } for (const it of items) console.log('item', id, JSON.stringify({ name: it.name, enabled: it.enabled, repo: it.extra && it.extra.repo, tokenLen: String(it.key || '').length }));
           }
           JS
           node s.mjs
