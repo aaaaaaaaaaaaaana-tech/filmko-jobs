@@ -36,7 +36,7 @@ if not _series_on():
 _ORDER = ["as", "fs", "fm", "am"]
 SEC = {k: SEC[k] for k in _ORDER if k in SEC}
 SEC_AR = {k: SEC_AR[k] for k in _ORDER if k in SEC_AR}
-MAX_ITEMS = int(os.environ.get("MAX_ITEMS", "25"))     # أقصى عدد أعمال جديدة في التشغيلة
+MAX_ITEMS = int(os.environ.get("MAX_ITEMS", "500"))     # أقصى عدد أعمال جديدة في التشغيلة
 MAX_PAGES = int(os.environ.get("MAX_PAGES", "3"))      # صفحات لكل قسم في وضع الجديد
 DRY = os.environ.get("DRY") == "1"
 PROJ = os.environ.get("PJS_PROJECT") or ""
@@ -1420,9 +1420,9 @@ def main():
         return 0
 
     if MODE == "old":
-        return run_old(min(MAX_ITEMS, 3))
+        return run_old(MAX_ITEMS)
     if MODE == "auto" and old_on and not on:
-        return run_old(3)
+        return run_old(MAX_ITEMS)
 
     if not on:
         log("الحارس واقف")
@@ -1440,7 +1440,7 @@ def main():
 
     log("حارس الجديد" + ("" if akwam_src else " — مصدر متعلم: " + str(sig.get("host"))))
     total_new, seen = 0, 0
-    CAP = min(MAX_ITEMS, 6)    # أقصى 6 أعمال جديدة في الدورة (المستخدم ضاعف الحد من 3 لـ6 الساعة 4:14)
+    CAP = MAX_ITEMS    # أقصى 6 أعمال جديدة في الدورة (المستخدم ضاعف الحد من 3 لـ6 الساعة 4:14)
     if akwam_src and _series_on() and not os.environ.get("ONLY_URL"):
         # أولوية للمسلسلات الناقصة (موسم/حلقات لسه ما نزلتش بالترتيب) قبل أي فيلم جديد
         for _, f in (fs_query("catalog") or []):

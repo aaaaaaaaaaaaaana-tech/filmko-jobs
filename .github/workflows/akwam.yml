@@ -43,7 +43,7 @@ jobs:
       REPO: ${{ github.repository }}
       SRC: akwam
       MODE: ${{ inputs.mode || 'auto' }}
-      MAX_ITEMS: ${{ inputs.max || '20' }}
+      MAX_ITEMS: ${{ inputs.max || '500' }}
       FORCE: ${{ inputs.force || '0' }}
       ONLY_URL: ${{ inputs.only_url || '' }}
       EP_LIMIT: ${{ inputs.ep_limit || '' }}
@@ -62,7 +62,14 @@ jobs:
           . tools/pjstatus.sh
           _pjs_token || { echo "no firestore token"; exit 1; }
           export PJS_TOK="$_PJS_TOK" PJS_PROJECT="$PJS_PROJECT"
+          T0=$(date +%s)
           python3 tools/akwam.py
+          echo "GUARD_SECS=$(( $(date +%s) - T0 ))" >> "$GITHUB_ENV"
+      - name: re-trigger at once (no cap, no idle wait)
+        if: success() && env.GUARD_SECS != '' && env.GUARD_SECS > 120
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: gh workflow run akwam.yml -R "$GITHUB_REPOSITORY" -f mode="${{ inputs.mode || 'auto' }}"
       - name: self-heal (retry on latest main)
         if: failure()
         env:
