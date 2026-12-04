@@ -348,26 +348,27 @@ jobs:
                   now=$(date +%s)
                   RUNS=""
                   for i in "${LIVE[@]}"; do
-                    RUNS+="$(ghx "$i" run list -R "${FLEET_R[$i]}" -w encode_seg.yml -L 60 --json databaseId,displayTitle,status,createdAt -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|"\(.displayTitle|split(" ")|last) \(.status) \(.createdAt) \(.databaseId)"' 2>/dev/null || true)"$'\n'
+                    RUNS+="$(ghx "$i" run list -R "${FLEET_R[$i]}" -w encode_seg.yml -L 60 --json databaseId,displayTitle,status,createdAt -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|"\(.displayTitle|split(" ")|last) \(.status) \(.createdAt|fromdateiso8601) \(.databaseId)"' 2>/dev/null || true)"$'\n'
                   done
                   for ((si=0; si<NSEG; si++)); do
                     printf '%s\n' "$have" | grep -qx "done-$si.txt" && continue
                     [ "${seg_try[$si]:-0}" -ge "$MAXTRY" ] && continue
                     [ $(( now - ${seg_dt[$si]:-0} )) -lt "$GAP" ] && continue
-                    info="$(printf '%s\n' "$RUNS" | awk -v k="$si" 'NF && $1==k' | sort -k3 | tail -1)"
-                    st=""; rid=""
-                    if [ -n "$info" ]; then
-                      st="$(printf '%s' "$info" | awk '{print $2}')"
-                      ca="$(printf '%s' "$info" | awk '{print $3}')"
-                      rid="$(printf '%s' "$info" | awk '{print $4}')"
+                    info="$(printf '%s\n' "$RUNS" | awk -v k="$si" 'NF && $1==k' | sort -k3 -n | tail -1)"
+                    st=""
+                    if [ -n "$info" ]; then st="$(printf '%s' "$info" | awk '{print $2}')"; fi
+                    # أي تشغيلة للشريحة دي عايشة أكتر من SLOW ثانية = متعلقة (الـconcurrency جروب بيمنع الجديدة
+                    # من إنها تبدأ لحد ما القديمة تتشال) → بنلغيها كلها، مش الأحدث بس.
+                    stale="$(printf '%s\n' "$RUNS" | awk -v k="$si" -v now="$now" -v slow="$SLOW" 'NF && $1==k && $2 ~ /^(in_progress|queued|pending|requested|waiting)$/ && (now-$3)>slow {print $4}')"
+                    if [ -n "$stale" ]; then
+                      for rid in $stale; do
+                        echo "slice $si: cancelling hung run $rid"
+                        for i in "${LIVE[@]}"; do ghx "$i" run cancel "$rid" -R "${FLEET_R[$i]}" >/dev/null 2>&1 || true; done
+                      done
+                      seg_dt[$si]=$now; sleep 5
                     fi
                     case "$st" in
-                      in_progress|queued|pending|requested|waiting)
-                        cae="$(date -u -d "$ca" +%s 2>/dev/null || echo "$now")"
-                        [ $(( now - cae )) -lt "$SLOW" ] && continue
-                        echo "slice $si: run $rid stuck $(( now - cae ))s (>${SLOW}s), cancelling it"
-                        for i in "${LIVE[@]}"; do ghx "$i" run cancel "$rid" -R "${FLEET_R[$i]}" >/dev/null 2>&1 || true; done
-                        ;;
+                      in_progress|queued|pending|requested|waiting) continue ;;
                     esac
                     seg_try[$si]=$(( ${seg_try[$si]:-0} + 1 )); seg_dt[$si]=$now
                     if seg_dispatch "$si"; then echo "slice $si re-dispatched (try ${seg_try[$si]}, was ${st:-no run})"
