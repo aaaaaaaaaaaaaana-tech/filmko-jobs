@@ -20,7 +20,6 @@ jobs:
       PACK_PASS: ${{ secrets.PACK_PASS }}
       KS_B64: ${{ secrets.KS_B64 }}
       KS_PASS: ${{ secrets.KS_PASS }}
-      SEAL_KEY: ${{ secrets.SEAL_KEY }}
       REF: ${{ inputs.ref }}
     steps:
       - uses: actions/checkout@v4
