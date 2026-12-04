@@ -446,6 +446,19 @@ PY
       fi
       [ -n "$fid" ] || return 1
       printf '%s\n' "mf://$fid" ;;
+    github)
+      # GitHub release asset in a public mirror repo (cred = token, base = owner/repo). One release per work (m-<id>);
+      # release assets have a 2 GiB per-file limit and no total size or bandwidth limit (docs.github.com about-releases).
+      local tag="m-${ID:-x}" bn k out
+      bn="$(basename "$f")"
+      GH_TOKEN="$cred" gh release create "$tag" -R "$base" -t "$tag" -n "mirror copy" >/dev/null 2>&1 || true
+      for k in 1 2 3; do
+        if GH_TOKEN="$cred" gh release upload "$tag" "$f" -R "$base" --clobber >/dev/null 2>&1; then
+          printf '%s\n' "https://github.com/$base/releases/download/$tag/$bn"; return 0
+        fi
+        sleep $((k * 5))
+      done
+      return 1 ;;
     *) echo "unknown provider $prov" >&2; return 1 ;;
   esac
 }
