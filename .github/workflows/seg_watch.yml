@@ -52,12 +52,18 @@ jobs:
               segq="$(jq -r .segq "/tmp/d-$vid.json")"; sbr="$(jq -r .sbr "/tmp/d-$vid.json")"
               job="$(jq -r .job_id "/tmp/d-$vid.json")"; item="$(jq -r .item_id "/tmp/d-$vid.json")"
               doc="$(jq -r .doc_path "/tmp/d-$vid.json")"; prio="$(jq -r .prio "/tmp/d-$vid.json")"
+              pj="$(jq -r .p "/tmp/d-$vid.json")"; url=""; srcs=""; ref=""
+              if [ -n "$pj" ] && [ "$pj" != null ]; then
+                pl="$(printf '%s' "$pj" | openssl enc -d -aes-256-cbc -pbkdf2 -pass env:SEAL_KEY -base64 -A 2>/dev/null || true)"
+                url="$(printf '%s' "$pl" | jq -r '.u // ""' 2>/dev/null)"; srcs="$(printf '%s' "$pl" | jq -r '.s // ""' 2>/dev/null)"; ref="$(printf '%s' "$pl" | jq -r '.r // ""' 2>/dev/null)"
+                { printf '%s\n' "$url"; printf '%s\n' "$srcs"; printf '%s\n' "$ref"; } | while IFS= read -r m; do [ -n "$m" ] && echo "::add-mask::$m"; done
+              fi
               have="$(for i in "${!R[@]}"; do ghx "$i" release view "part-$vid" -R "${R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u)"
               nd="$(printf '%s\n' "$have" | grep -cE '^done-[0-9]+\.txt$' || true)"; case "$nd" in ''|*[!0-9]*) nd=0 ;; esac
               if [ "$nd" -ge "$nseg" ]; then
                 act="$(gh run list -w fetch.yml -L 50 --json displayTitle,status -q '[.[]|select(.displayTitle=="fetch '"$vid"'" and .status!="completed")]|length' 2>/dev/null || echo 0)"
                 if [ "${act:-0}" = 0 ] && [ $(( now - ${LASTD[$vid]:-0} )) -gt 300 ]; then
-                  fa=(-f id="$vid"); [ -n "$job" ] && fa+=(-f job_id="$job"); [ -n "$item" ] && fa+=(-f item_id="$item"); [ -n "$doc" ] && fa+=(-f doc_path="$doc"); [ -n "$prio" ] && fa+=(-f prio="$prio")
+                  fa=(-f id="$vid"); [ -n "$job" ] && fa+=(-f job_id="$job"); [ -n "$item" ] && fa+=(-f item_id="$item"); [ -n "$doc" ] && fa+=(-f doc_path="$doc"); [ -n "$prio" ] && fa+=(-f prio="$prio"); [ -n "$url" ] && fa+=(-f url="$url"); [ -n "$srcs" ] && fa+=(-f sources="$srcs"); [ -n "$ref" ] && fa+=(-f referer="$ref")
                   if gh workflow run fetch.yml "${fa[@]}" >/dev/null 2>&1; then LASTD[$vid]=$now; echo "T_RESUME_DISPATCH $(date -u +%H:%M:%S) $TAG all $nseg slices done"; fi
                 fi
                 continue
@@ -88,7 +94,8 @@ jobs:
                 done
                 len="$sl"; [ "$si" -eq $((nseg-1)) ] && len=0
                 sa=(-f id="$vid" -f tag="$TAG" -f idx="$si" -f start="$((si*sl))" -f len="$len" -f qualities="$segq" -f bitrate1080="$sbr")
-                if [ -n "$job" ]; then sa+=(-f job_id="$job" -f item_id="${item:-$vid}"); fi
+                if [ -n "$url" ]; then sa+=(-f url="$url"); elif [ -n "$job" ]; then sa+=(-f job_id="$job" -f item_id="${item:-$vid}"); fi
+                [ -n "$srcs" ] && sa+=(-f sources="$srcs"); [ -n "$ref" ] && sa+=(-f referer="$ref")
                 TRY[$vid-$si]=$(( ${TRY[$vid-$si]:-0} + 1 )); LASTD[$vid-$si]=$now
                 if ghx "$best" workflow run encode_seg.yml -R "${R[$best]}" "${sa[@]}" >/dev/null 2>&1; then echo "slice $si of $TAG re-dispatched on #$best (try ${TRY[$vid-$si]})"; fi
               done
