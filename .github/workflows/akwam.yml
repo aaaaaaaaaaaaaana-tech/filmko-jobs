@@ -15,6 +15,10 @@ on:
         description: "1 = run even if the guard switch is off (for testing)"
         required: false
         default: "0"
+      only_url:
+        description: "test: auto mode processes only this item url"
+        required: false
+        default: ""
   schedule:
     - cron: "17 */2 * * *"   # كل ساعتين، على الدقيقة 17
 permissions:
@@ -37,6 +41,7 @@ jobs:
       MODE: ${{ inputs.mode || 'auto' }}
       MAX_ITEMS: ${{ inputs.max || '20' }}
       FORCE: ${{ inputs.force || '0' }}
+      ONLY_URL: ${{ inputs.only_url || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: self-heal (code version)

@@ -966,6 +966,8 @@ def main():
             continue
         for page in range(1, MAX_PAGES + 1):
             ids, last = listing(base, sec, page)
+            if os.environ.get("ONLY_URL"):   # تجربة: الحارس التلقائي يعالج عمل واحد بعينه بس
+                ids = [os.environ["ONLY_URL"]] if (sec == SEC[0] and page == 1) else []
             log(" ", SEC_AR[sec], "صفحة", page, "—", len(ids), "عمل")
             for u in ids:
                 if total_new >= MAX_ITEMS:
