@@ -313,8 +313,25 @@ jobs:
               echo "fleet accounts in use: $NACC"
               SLICE_ACC=()
               assets_all() { for i in "${LIVE[@]}"; do ghx "$i" release view "$TAGP" -R "${FLEET_R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u; }
-              disp_slice() { # $1 = slice index; tries the preferred account then the others
-                local si="$1" k a pref="${2:-$(( $1 % NACC ))}"
+              VIRT=()
+              pick_least() { # least-loaded live account (queued+running encode_seg there, plus fetch runs if it is the main repo); sets PICK
+                local a idx n f bl=999999
+                PICK=0
+                for ((a=0; a<NACC; a++)); do
+                  idx="${LIVE[$a]}"
+                  n="$(ghx "$idx" run list -R "${FLEET_R[$idx]}" -w encode_seg.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac
+                  if [ "${FLEET_R[$idx],,}" = "${GITHUB_REPOSITORY,,}" ]; then
+                    f="$(ghx "$idx" run list -R "${FLEET_R[$idx]}" -w fetch.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$f" in ''|*[!0-9]*) f=0 ;; esac
+                    n=$((n+f))
+                  fi
+                  n=$((n + ${VIRT[$a]:-0}))
+                  if [ "$n" -lt "$bl" ]; then bl=$n; PICK=$a; fi
+                done
+                VIRT[$PICK]=$(( ${VIRT[$PICK]:-0} + 1 ))
+              }
+              disp_slice() { # $1 = slice index; tries the least-loaded account first, then the others
+                local si="$1" k a pref
+                if [ -n "${2:-}" ]; then pref="$2"; else pick_least; pref="$PICK"; fi
                 local sl="$SL"; [ "$si" -eq $((NSEG-1)) ] && sl=0
                 local sargs=(-f id="$VID" -f tag="$TAG" -f idx="$si" -f start="$((si*SL))" -f len="$sl" -f qualities="$SEGQ" -f bitrate1080="$SBR" -f referer="${REFERER:-}")
                 if [ -n "${IN_URL:-}" ]; then sargs+=(-f url="$IN_URL"); else sargs+=(-f job_id="${JOB_ID:-}" -f item_id="${ITEM_ID:-$VID}"); fi
@@ -332,7 +349,7 @@ jobs:
               if [ "$SKIP_DISP" = 1 ]; then disp=$NSEG; echo "resume: skipping slice dispatch, all slices already done"
               else for ((si=0; si<NSEG; si++)); do if disp_slice "$si"; then disp=$((disp+1)); seg_dt[$si]=$(date +%s); else echo "slice $si dispatch failed everywhere"; fi; done; fi
               segok=0
-              seg_dispatch() { disp_slice "$1" "$(( ${SLICE_ACC[$1]:-0} + 1 ))"; }
+              seg_dispatch() { VIRT=(); disp_slice "$1"; }
               if [ "$disp" -eq "$NSEG" ]; then
                 # failover: a slice that dies or hangs is re-dispatched on another account instead of
                 # killing the film; finished slices are never redone (done-<i>.txt stays in the part release).
