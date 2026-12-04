@@ -338,7 +338,8 @@ jobs:
                 # killing the film; finished slices are never redone (done-<i>.txt stays in the part release).
                 # A slice is re-dispatched only when it has no run at all, its newest run ended without a
                 # done file, or that run has been running longer than SLOW seconds (a hung runner).
-                SLOW=$(( SL * 2 )); [ "$SLOW" -lt 360 ] && SLOW=360
+                # متعلقة = عدّت الأقل بين 3 دقايق و2.5 ضعف طول الشريحة (أسوأ حالة مقبولة: 5-6 دقايق)
+                SLOW=$(( SL * 5 / 2 )); [ "$SLOW" -gt 180 ] && SLOW=180; [ "$SLOW" -lt 90 ] && SLOW=90
                 GAP=45; MAXTRY=4
                 w0=$(date +%s)
                 while [ $(( $(date +%s) - w0 )) -lt 3000 ]; do
@@ -360,6 +361,10 @@ jobs:
                     # أي تشغيلة للشريحة دي عايشة أكتر من SLOW ثانية = متعلقة (الـconcurrency جروب بيمنع الجديدة
                     # من إنها تبدأ لحد ما القديمة تتشال) → بنلغيها كلها، مش الأحدث بس.
                     stale="$(printf '%s\n' "$RUNS" | awk -v k="$si" -v now="$now" -v slow="$SLOW" 'NF && $1==k && $2 ~ /^(in_progress|queued|pending|requested|waiting)$/ && (now-$3)>slow {print $4}')"
+                    newest_stale=0
+                    if [ -n "$stale" ] && [ -n "$info" ]; then
+                      case " $stale " in *" $(printf '%s' "$info" | awk '{print $4}') "*) newest_stale=1 ;; esac
+                    fi
                     if [ -n "$stale" ]; then
                       for rid in $stale; do
                         echo "slice $si: cancelling hung run $rid"
@@ -368,7 +373,7 @@ jobs:
                       seg_dt[$si]=$now; sleep 5
                     fi
                     case "$st" in
-                      in_progress|queued|pending|requested|waiting) continue ;;
+                      in_progress|queued|pending|requested|waiting) [ "$newest_stale" = 0 ] && continue ;;
                     esac
                     seg_try[$si]=$(( ${seg_try[$si]:-0} + 1 )); seg_dt[$si]=$now
                     if seg_dispatch "$si"; then echo "slice $si re-dispatched (try ${seg_try[$si]}, was ${st:-no run})"
