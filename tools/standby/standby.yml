@@ -35,7 +35,7 @@ jobs:
             [ -n "$t" ] || return 1
             [ $(( $(date +%s) - $(date -d "$t" +%s) )) -lt $(( $3 * 60 )) ]
           }
-          if [ "${FORCE:-false}" != true ] && fresh "$PRIMARY" name_watch.yml 25; then echo "primary $PRIMARY alive, standing by"; exit 0; fi
+          if [ "${FORCE:-false}" != true ] && fresh "$PRIMARY" name_watch.yml 90; then echo "primary $PRIMARY alive, standing by"; exit 0; fi
           echo "primary $PRIMARY not answering${FORCE:+ (forced proof)}"
           # election: the first listed copy whose standby is running does the work, the rest stay quiet
           for r in $(cat tools/fleet_repos.txt 2>/dev/null); do
