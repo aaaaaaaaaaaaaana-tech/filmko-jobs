@@ -1,0 +1,38 @@
+name: ext-rescue
+run-name: ext-rescue
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: ext-rescue
+  cancel-in-progress: false
+jobs:
+  rescue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      WR: ${{ secrets.GH_PAT || github.token }}
+      RD: ${{ secrets.GH_RD1 || secrets.GH_PAT || github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: re-run failed publish_ext runs (same inputs) while the v-<id> release still holds the files
+        run: |
+          set -u
+          # Firestore-independent: ext_watch needs Firestore reads, this one needs none.
+          GH_TOKEN="$RD" gh run list -R "$REPO" -w publish_ext.yml -L 40 --json databaseId,displayTitle,status,conclusion,createdAt,attempt > /tmp/runs.json || exit 0
+          ids=$(jq -r '[.[]|select(.status=="completed" and .conclusion=="failure")|{id:(.displayTitle|capture("publish-ext (?<i>[a-z0-9]+)").i),db:.databaseId,at:.attempt,c:.createdAt}]|group_by(.id)[]|sort_by(.c)|last|[.id,.db,.at]|@tsv' /tmp/runs.json)
+          now=$(date -u +%s)
+          while IFS=$'\t' read -r vid db at; do
+            [ -n "$vid" ] || continue
+            # newest run for this id is the failed one; skip if another run for the id is active
+            act=$(jq -r --arg v "$vid" '[.[]|select((.displayTitle|test("publish-ext "+$v+"( |$)")) and (.status!="completed"))]|length' /tmp/runs.json)
+            [ "$act" = 0 ] || continue
+            [ "${at:-1}" -lt 4 ] || { echo "$vid: 3 reruns done, leaving"; continue; }
+            GH_TOKEN="$RD" gh release view "v-$vid" -R "$REPO" >/dev/null 2>&1 || { echo "$vid: release gone (already moved)"; continue; }
+            echo "re-running $vid (run $db attempt $at)"
+            GH_TOKEN="$WR" gh run rerun "$db" -R "$REPO" --failed || true
+          done <<< "$ids"
