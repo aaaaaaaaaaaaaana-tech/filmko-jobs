@@ -18,20 +18,33 @@ jobs:
       WR: ${{ secrets.GH_PAT || github.token }}
       RD: ${{ secrets.GH_RD1 || secrets.GH_PAT || github.token }}
       REPO: ${{ github.repository }}
+      RD2: ${{ secrets.GH_RD2 }}
+      XTRA: ${{ secrets.GH_EXTRA }}
       T0: "2026-12-04T18:45:00Z"
       CAP: "20"
     steps:
       - uses: actions/checkout@v4
-      - name: re-fetch orphaned works from tools/redo_queue.tsv in order, keeping at most CAP fetches in flight (no Firestore needed)
+      - name: re-fetch orphaned works from tools/redo_queue.tsv in order, routing each to the least-loaded account (jobs, adel, mostafa, every GH_EXTRA account), CAP in flight per account (no Firestore needed)
         run: |
           set -u
+          for t in "$RD" "$RD2"; do [ -n "$t" ] && echo "::add-mask::$t"; done
+          printf '%s\n' "$XTRA" | while read -r t; do [ -n "$t" ] && echo "::add-mask::$t"; done
           [ -s tools/redo_queue.tsv ] || { echo "queue empty"; exit 0; }
-          GH_TOKEN="$RD" gh api "repos/$REPO/actions/workflows/fetch.yml/runs?per_page=100" -q '.workflow_runs[]|[.display_title[6:],.status,.created_at]|@tsv' > /tmp/runs.tsv || exit 0
-          inflight=$(awk -F'\t' '$2!="completed"' /tmp/runs.tsv | wc -l)
-          room=$((CAP - inflight)); echo "in flight: $inflight, room: $room"
-          [ "$room" -gt 0 ] || exit 0
+          # account table: repo|token (a replica only counts when its fetch.yml exists)
+          : > /tmp/accts.txt
+          echo "$REPO|$WR" >> /tmp/accts.txt
+          add() { t="$1"; [ -n "$t" ] || return 0; o=$(GH_TOKEN="$t" gh api user -q .login 2>/dev/null) || return 0; GH_TOKEN="$t" gh api "repos/$o/filmko-pipeline/contents/.github/workflows/fetch.yml" -q .sha >/dev/null 2>&1 || return 0; echo "$o/filmko-pipeline|$t" >> /tmp/accts.txt; }
+          add "$RD"; add "$RD2"
+          while read -r t; do add "$t"; done <<< "$XTRA"
+          : > /tmp/runs.tsv; : > /tmp/tags.txt; : > /tmp/load.txt
+          while IFS='|' read -r r t; do
+            GH_TOKEN="$t" gh api "repos/$r/actions/workflows/fetch.yml/runs?per_page=100" -q '.workflow_runs[]|[.display_title[6:],.status,.created_at]|@tsv' > /tmp/r1.tsv 2>/dev/null || continue
+            cat /tmp/r1.tsv >> /tmp/runs.tsv
+            n=$(awk -F'\t' '$2!="completed"' /tmp/r1.tsv | wc -l); echo "$n $r" >> /tmp/load.txt
+            GH_TOKEN="$t" gh release list -R "$r" -L 300 --json tagName -q '.[].tagName' >> /tmp/tags.txt 2>/dev/null || true
+          done < /tmp/accts.txt
+          cat /tmp/load.txt
           GH_TOKEN="$RD" gh release download moved -R "$REPO" -p moved.txt -O /tmp/moved.txt --clobber >/dev/null 2>&1 || : > /tmp/moved.txt
-          GH_TOKEN="$RD" gh release list -R "$REPO" -L 300 --json tagName -q '.[].tagName' > /tmp/tags.txt || exit 0
           n=0; left=0
           while IFS=$'\t' read -r id url doc ref; do
             [ -n "$id" ] || continue
@@ -40,11 +53,13 @@ jobs:
             grep -qxF "det-$id" /tmp/tags.txt && continue
             awk -F'\t' -v i="$id" -v t="$T0" '$1==i && $3>t{f=1} END{exit !f}' /tmp/runs.tsv && continue
             left=$((left+1))
-            [ "$n" -lt "$room" ] || continue
+            best=$(sort -n /tmp/load.txt | head -1); bn=${best%% *}; br=${best#* }
+            [ "$bn" -lt "$CAP" ] || continue
+            tok=$(grep -F "$br|" /tmp/accts.txt | head -1 | cut -d'|' -f2-)
             args=(-f "id=$id" -f "url=$url" -f detach=1)
             [ -n "$doc" ] && args+=(-f "doc_path=$doc")
             [ -n "$ref" ] && args+=(-f "referer=$ref")
-            GH_TOKEN="$WR" gh workflow run fetch.yml -R "$REPO" "${args[@]}" && { echo "dispatched $id"; n=$((n+1)); } || echo "dispatch failed $id"
+            GH_TOKEN="$tok" gh workflow run fetch.yml -R "$br" "${args[@]}" && { echo "dispatched $id on $br (load $bn)"; n=$((n+1)); sed -i "s#^$bn $br\$#$((bn+1)) $br#" /tmp/load.txt; } || echo "dispatch failed $id on $br"
             sleep 2
           done < tools/redo_queue.tsv
           echo "dispatched $n, still queued $left"
