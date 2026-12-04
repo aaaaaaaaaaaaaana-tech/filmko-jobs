@@ -1534,6 +1534,7 @@ def main():
         log("خلص (مصدر متعلم)، شاف %d وضاف %d" % (seen, total_new))
         return 0
     # all sections in parallel: round-robin, one new work per section per pass, until CAP (user rule 17:20: no section waits behind another)
+    skip_urls = set()   # works already judged "not new" in this run: later passes skip them (each pass used to re-scan ~100 duplicates, ~6 min per pass, so the run hit its time limit)
     for QUOTA in [1] * max(CAP, 1):
         if total_new >= CAP:
             break
@@ -1552,15 +1553,21 @@ def main():
                         log("   = متأجل لحد الدورة الجاية: %d عمل (الحد %d أعمال جديدة في الدورة)" % (left, CAP))
                         applog("defer-%d" % int(time.time() // 600), "متأجل لحد الدورة الجاية: %d عمل (الحد %d في الدورة)" % (left, CAP))
                         break
+                    if u in skip_urls:
+                        continue
                     seen += 1
                     try:
                         info = item_info(u)
                         if not info:
+                            skip_urls.add(u)
                             continue
                         if take(info, sec) == "new":
                             total_new += 1
+                        else:
+                            skip_urls.add(u)
                     except Exception as e:
                         log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
+                        skip_urls.add(u)
                     time.sleep(0.5)
                 if total_new >= CAP or total_new - sec_start >= QUOTA or page >= last:
                     break
