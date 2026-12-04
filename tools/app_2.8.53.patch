@@ -1,0 +1,277 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 6630e1c..850ba6e 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -18,8 +18,8 @@ android {
+         applicationId = "com.filmko.app"
+         minSdk = 23
+         targetSdk = 34
+-        versionCode = 137
+-        versionName = "2.8.52"
++        versionCode = 138
++        versionName = "2.8.53"
+         // مفتاح الختم من ملف خارج الريبو (غير موجود = فاضي، والقراءة العادية تفضل شغالة)
+         val sealFile = System.getenv("SEAL_KEY_FILE")?.let { File(it) }
+         val sealKey = if (sealFile != null && sealFile.exists()) sealFile.readText().trim() else ""
+diff --git a/app/src/main/java/com/filmko/app/FlkCrypto.kt b/app/src/main/java/com/filmko/app/FlkCrypto.kt
+index 5bb4ffb..ed9b993 100644
+--- a/app/src/main/java/com/filmko/app/FlkCrypto.kt
++++ b/app/src/main/java/com/filmko/app/FlkCrypto.kt
+@@ -77,7 +77,7 @@ object Flk {
+ 
+     fun mirrors(id: String, name: String): List<String> {
+         val d = GhStore.doc("vmirrors/$id")
+-        val l = d.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) as? List<*> ?: return emptyList()
++        val l = (d.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) ?: try { Static.mirrorsDoc(id)?.get(name.replace(Regex("[^A-Za-z0-9]"), "_")) } catch (_: Throwable) { null }) as? List<*> ?: return emptyList()
+         return l.mapNotNull { (it as? String)?.let(::direct)?.takeIf { u -> u.isNotBlank() } }
+     }
+ 
+@@ -99,17 +99,23 @@ object Flk {
+     fun keySync(id: String): ByteArray? {
+         keys[id]?.let { return it }
+         return try {
+-            val snap = Tasks.await(Repo.db.collection("vkeys").document(id).get(), 20, TimeUnit.SECONDS)
++            val snap = Tasks.await(Repo.db.collection("vkeys").document(id).get(), 12, TimeUnit.SECONDS)
+             val k = snap.getString("k")?.let { Base64.decode(it, Base64.NO_WRAP) }
+             if (k != null && k.size == 32) {
+                 keys[id] = k
+                 k
+-            } else null
++            } else staticKey(id)
+         } catch (e: Exception) {
+-            null
++            staticKey(id)
+         }
+     }
+ 
++    /** المفتاح من الكتالوج الاحتياطي لما Firestore مش متاح */
++    private fun staticKey(id: String): ByteArray? = try {
++        val k = (Static.keyDoc(id)?.get("k") as? String)?.let { Base64.decode(it, Base64.NO_WRAP) }
++        if (k != null && k.size == 32) { keys[id] = k; k } else null
++    } catch (_: Throwable) { null }
++
+     private fun hmac(k: ByteArray, s: String): ByteArray {
+         val m = Mac.getInstance("HmacSHA256")
+         m.init(SecretKeySpec(k, "HmacSHA256"))
+diff --git a/app/src/main/java/com/filmko/app/GhStore.kt b/app/src/main/java/com/filmko/app/GhStore.kt
+index d15aecc..b9efcfe 100644
+--- a/app/src/main/java/com/filmko/app/GhStore.kt
++++ b/app/src/main/java/com/filmko/app/GhStore.kt
+@@ -31,6 +31,9 @@ object GhStore {
+     private val watches = ConcurrentHashMap<String, ListenerRegistration>()
+     private const val STALE_MS = 15_000L
+ 
++    /** مستندات ما بتتغيرش كل ثانية (مرايا، عناوين، إعداد) تتجدد كل 5 دقايق بدل 15 ثانية: توفير قراءات Firestore */
++    private fun staleFor(path: String): Long = if (path.startsWith("vmirrors/") || path.startsWith("titles/") || path.startsWith("config/")) 300_000L else STALE_MS
++
+     @Volatile var lastErr: String = ""
+     @Volatile var lastError: String = ""
+     @Volatile var lastSync: Long = 0L
+@@ -42,7 +45,7 @@ object GhStore {
+     /** قراءة متزامنة من الكاش. لو المستند قديم أو جديد، بيتجدد من Firestore في الخلفية. */
+     fun doc(path: String): GhDoc {
+         val now = System.currentTimeMillis()
+-        if (now - (fetchedAt[path] ?: 0L) > STALE_MS) refresh(path)
++        if (now - (fetchedAt[path] ?: 0L) > staleFor(path)) refresh(path)
+         return GhDoc(path.substringAfterLast('/'), cache[path])
+     }
+ 
+diff --git a/app/src/main/java/com/filmko/app/Models.kt b/app/src/main/java/com/filmko/app/Models.kt
+index 352b046..4210851 100644
+--- a/app/src/main/java/com/filmko/app/Models.kt
++++ b/app/src/main/java/com/filmko/app/Models.kt
+@@ -83,8 +83,10 @@ internal fun Map<String, Any?>.toLinks(): Links {
+     return Links(s("main").trim(), p, d)
+ }
+ 
+-fun DocumentSnapshot.toTitle(): Title? {
+-    val m: Map<String, Any?> = Seal.open(id, data ?: return null)
++fun DocumentSnapshot.toTitle(): Title? = titleFrom(id, data ?: return null)
++
++fun titleFrom(id: String, data: Map<String, Any?>): Title? {
++    val m: Map<String, Any?> = Seal.open(id, data)
+     return Title(
+         id = id,
+         type = m.s("type").ifEmpty { "movie" },
+@@ -112,8 +114,10 @@ fun DocumentSnapshot.toTitle(): Title? {
+     )
+ }
+ 
+-fun DocumentSnapshot.toEpisode(): Episode? {
+-    val m: Map<String, Any?> = Seal.open(id, data ?: return null)
++fun DocumentSnapshot.toEpisode(): Episode? = episodeFrom(id, data ?: return null)
++
++fun episodeFrom(id: String, data: Map<String, Any?>): Episode? {
++    val m: Map<String, Any?> = Seal.open(id, data)
+     return Episode(
+         id = id,
+         season = m.n("season").toInt(),
+diff --git a/app/src/main/java/com/filmko/app/Repo.kt b/app/src/main/java/com/filmko/app/Repo.kt
+index 6546c35..3737fec 100644
+--- a/app/src/main/java/com/filmko/app/Repo.kt
++++ b/app/src/main/java/com/filmko/app/Repo.kt
+@@ -55,7 +55,13 @@ object Repo {
+         if (auth.currentUser?.email != null) auth.signOut()
+         Stats.init()
+         startTitles()
+-        db.collection("config").document("app").addSnapshotListener { s, _ -> appCfg.value = s?.data ?: emptyMap() }
++        db.collection("config").document("app").addSnapshotListener { s, _ ->
++            val d = s?.data
++            if (s != null && d != null) appCfg.value = d
++            else if (appCfg.value.isEmpty()) kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { try { Static.appCfg()?.let { if (appCfg.value.isEmpty()) appCfg.value = it } } catch (_: Throwable) {} }
++        }
++        // احتياطي: لو Firestore ما رجّعش عناوين خلال 7 ثواني (حصة/شبكة)، نقرا الكتالوج الثابت من الاستضافة
++        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.delay(7_000L); if (!loaded.value) staticTitles() }
+         db.collection("config").document("dbptr").addSnapshotListener { s, _ -> DbSwitch.cachePointer(appCtx, s?.getString("url"), s?.getString("pub")) }
+         kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(20_000L); DbSwitch.checkPointer(appCtx); DbSwitch.autoFailover(appCtx) }
+         Thread { try { Thread.sleep(20_000L); Storage.watch(); Support.watch() } catch (_: Throwable) {} }.start()
+@@ -65,6 +71,16 @@ object Repo {
+     @Volatile private var retryN = 0
+     val fromCache = kotlinx.coroutines.flow.MutableStateFlow(false)
+ 
++    /** الكتالوج الاحتياطي (Firestore فاضي/واقف). Firestore بيستبدله أول ما يرجع. */
++    private fun staticTitles() {
++        try {
++            val l = Static.titles() ?: return
++            if (loaded.value && titles.value.isNotEmpty() && !fromCache.value) return
++            titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
++            fromCache.value = true; loaded.value = true; loadError.value = false
++        } catch (_: Throwable) { }
++    }
++
+     fun startTitles() {
+         reg?.remove()
+         reg = db.collection("titles").orderBy("createdAt", Query.Direction.DESCENDING).limit(limit)
+@@ -73,12 +89,13 @@ object Repo {
+                     retryN = 0
+                     fromCache.value = s.metadata.isFromCache
+                     val l = s.documents.mapNotNull { it.toTitle() }
++                    if (l.isEmpty() && s.metadata.isFromCache) { kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { staticTitles() }; return@addSnapshotListener }
+                     titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
+                     loaded.value = true
+                     try { AutoPilot.pruneMissing() } catch (_: Throwable) {}
+                     loadError.value = false
+                 } else if (e != null) {
+-                    if (!loaded.value) loadError.value = true
++                    if (!loaded.value) { kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { staticTitles() }; if (!loaded.value) loadError.value = true }
+                     // إعادة المحاولة بتأخير متزايد (3 ث ثم 6 ثم 12 ... بحد أقصى دقيقة)
+                     val wait = minOf(60_000L, 3_000L shl minOf(retryN, 5)); retryN++
+                     kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(wait); startTitles() }
+@@ -140,13 +157,17 @@ object Repo {
+     }
+ 
+     fun episodes(titleId: String): Flow<List<Episode>> = callbackFlow {
++        val got = java.util.concurrent.atomic.AtomicBoolean(false)
++        fun fallback() { if (got.get()) return; launch(kotlinx.coroutines.Dispatchers.IO) { try { Static.episodes(titleId)?.let { if (!got.get()) trySend(it) } } catch (_: Throwable) {} } }
+         val r = db.collection("titles").document(titleId).collection("episodes")
+-            .addSnapshotListener { s, _ ->
+-                if (s != null) {
++            .addSnapshotListener { s, e ->
++                if (s != null && !(s.isEmpty && s.metadata.isFromCache)) {
++                    got.set(true)
+                     trySend(s.documents.mapNotNull { it.toEpisode() }
+                         .sortedWith(compareBy({ it.season }, { it.number })))
+-                }
++                } else fallback()
+             }
++        launch { kotlinx.coroutines.delay(6_000L); fallback() }
+         awaitClose { r.remove() }
+     }
+ 
+diff --git a/app/src/main/java/com/filmko/app/Static.kt b/app/src/main/java/com/filmko/app/Static.kt
+new file mode 100644
+index 0000000..a4671e5
+--- /dev/null
++++ b/app/src/main/java/com/filmko/app/Static.kt
+@@ -0,0 +1,91 @@
++package com.filmko.app
++
++import org.json.JSONArray
++import org.json.JSONObject
++import java.io.File
++import java.net.HttpURLConnection
++import java.net.URL
++import java.util.concurrent.ConcurrentHashMap
++
++/**
++ * الكتالوج الثابت (احتياطي): ملفات JSON على Firebase Hosting (/cat/) بتتولّد على السيرفر بعد كل نشر.
++ * التطبيق بيقرا منها بس لما Firestore يرجّع خطأ أو ما يردّش (حصة خلصت، شبكة، خدمة واقفة)،
++ * وبيرجع لـFirestore أول ما يشتغل. مفيش حاجة بتتكتب هنا، وبتتخزن على الجهاز عشان تفضل شغالة بدون نت.
++ */
++object Static {
++    private val BASES = listOf("https://filmko-main.web.app/cat/", "https://filmko-main.firebaseapp.com/cat/")
++    private val mem = ConcurrentHashMap<String, Pair<Long, JSONObject>>()
++
++    private fun dir(): File? = try { File(Repo.appCtx.filesDir, "cat").also { it.mkdirs() } } catch (_: Throwable) { null }
++
++    private fun fetch(name: String): String? {
++        for (b in BASES) {
++            try {
++                val c = URL(b + name).openConnection() as HttpURLConnection
++                c.connectTimeout = 7000; c.readTimeout = 12000
++                c.setRequestProperty("Accept-Encoding", "gzip")
++                if (c.responseCode == 200) {
++                    val raw = c.inputStream.let { if (c.contentEncoding.equals("gzip", true)) java.util.zip.GZIPInputStream(it) else it }
++                    val t = raw.bufferedReader().use { it.readText() }
++                    if (t.startsWith("{")) return t
++                }
++            } catch (_: Throwable) { }
++        }
++        return null
++    }
++
++    /** ملف من الكتالوج: الأحدث من الاستضافة (لو متاحة) وإلا آخر نسخة محفوظة على الجهاز */
++    fun json(name: String, maxAgeMs: Long = 120_000L): JSONObject? {
++        val now = System.currentTimeMillis()
++        mem[name]?.let { if (now - it.first < maxAgeMs) return it.second }
++        val f = dir()?.let { File(it, name.replace('/', '_')) }
++        val t = fetch(name)
++        if (t != null) {
++            try { f?.writeText(t) } catch (_: Throwable) { }
++            return try { JSONObject(t).also { mem[name] = now to it } } catch (_: Throwable) { null }
++        }
++        mem[name]?.let { return it.second }
++        return try { if (f != null && f.exists()) JSONObject(f.readText()).also { mem[name] = now - maxAgeMs + 30_000L to it } else null } catch (_: Throwable) { null }
++    }
++
++    fun toMap(o: JSONObject): Map<String, Any?> {
++        val m = HashMap<String, Any?>()
++        for (k in o.keys()) m[k] = conv(o.opt(k))
++        return m
++    }
++    private fun conv(v: Any?): Any? = when (v) {
++        null, JSONObject.NULL -> null
++        is JSONObject -> toMap(v)
++        is JSONArray -> (0 until v.length()).map { conv(v.opt(it)) }
++        is Int -> v.toLong()
++        else -> v
++    }
++
++    fun titles(): List<Title>? {
++        val a = json("index.json")?.optJSONArray("titles") ?: return null
++        val out = ArrayList<Title>()
++        for (i in 0 until a.length()) {
++            val o = a.optJSONObject(i) ?: continue
++            val d = o.optJSONObject("d") ?: continue
++            titleFrom(o.optString("id"), toMap(d))?.let { out.add(it) }
++        }
++        return out.filter { it.published }.takeIf { it.isNotEmpty() }
++    }
++
++    fun episodes(titleId: String): List<Episode>? {
++        val a = json("e/$titleId.json")?.optJSONArray("eps") ?: return null
++        val out = ArrayList<Episode>()
++        for (i in 0 until a.length()) {
++            val o = a.optJSONObject(i) ?: continue
++            val d = o.optJSONObject("d") ?: continue
++            episodeFrom(o.optString("id"), toMap(d))?.let { out.add(it) }
++        }
++        return out.sortedWith(compareBy({ it.season }, { it.number })).takeIf { it.isNotEmpty() }
++    }
++
++    fun appCfg(): Map<String, Any?>? = json("app.json", 300_000L)?.optJSONObject("cfg")?.let { toMap(it) }
++
++    /** وثيقة vmirrors/<id> أو vkeys/<id> من الكتالوج */
++    fun mirrorsDoc(id: String): Map<String, Any?>? = json("k/$id.json", 600_000L)?.optJSONObject("vm")?.let { toMap(it) }
++    fun keyDoc(id: String): Map<String, Any?>? = json("k/$id.json", 600_000L)?.optJSONObject("vk")?.let { toMap(it) }
++}
