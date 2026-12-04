@@ -254,6 +254,31 @@ async function tgFile(env, ref) {
   return total > 0 ? [{ i: 0, url, size: total }] : null;
 }
 
+
+const HEADLEN = 1048576;
+async function headGet(env, ref) {
+  if (!env.STATE) return null;
+  try {
+    const r = await env.STATE.getWithMetadata("h|" + ref, { type: "arrayBuffer" });
+    if (!r || !r.value || !r.metadata || !r.metadata.total) return null;
+    return { bytes: new Uint8Array(r.value), total: r.metadata.total };
+  } catch (_) { return null; }
+}
+// store the first 1 MB of a file in KV (one write per file, only when missing), so the first request needs no Telegram call
+async function headFill(env, ref, partsPromise) {
+  if (!env.STATE) return;
+  const ex = await env.STATE.getWithMetadata("h|" + ref, { type: "stream" }).catch(() => null);
+  if (ex && ex.value) { try { await ex.value.cancel(); } catch (_) {} return; }
+  const parts = await partsPromise;
+  if (!parts || !parts.length) return;
+  const total = parts.reduce((a, p) => a + p.size, 0);
+  const n = Math.min(HEADLEN, total);
+  const rd = sliceStream(env, parts, 0, n - 1).getReader();
+  const buf = new Uint8Array(n); let off = 0;
+  for (;;) { const r = await rd.read(); if (r.done) break; buf.set(r.value.subarray(0, n - off), off); off += Math.min(r.value.length, n - off); if (off >= n) break; }
+  if (off === n) await env.STATE.put("h|" + ref, buf, { metadata: { total } });
+}
+
 async function tgManifest(env, ref) {
   const hit = TGMAN.get(ref);
   if (hit && Date.now() - hit.at < TGURL_TTL) return hit.man;
@@ -516,18 +541,26 @@ export default {
       if (!ref.startsWith("tg://")) return new Response("bad ref", { status: 400 });
       let who;
       const T0 = Date.now();
-      const partsP = tgFile(env, ref); // runs while the token is being verified; nothing is sent before auth passes
-      partsP.catch(() => {});
+      let partsP = null;
+      const getParts = () => partsP || (partsP = tgFile(env, ref));
+      const headP = headGet(env, ref);       // KV: first 1 MB of the file, so playback starts with no Telegram call
       try { who = await checkUser(u.searchParams.get("t")); }
       catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
       if (who !== "ok") return new Response("unauthorized", { status: 401 });
       const tAuth = Date.now() - T0;
       try {
-        const parts = await partsP;
+        const head = await headP;
+        const tHead = Date.now() - T0;
+        let parts = null, total;
+        if (head) total = head.total;
+        else {
+          getParts().catch(() => {});
+          parts = await getParts();
+          if (!parts || !parts.length) return deny("not_found", 404);
+          if (!parts[0].url) { try { await tgUrl(env, parts[0].fid, parts[0].bot); } catch (_) {} }
+          total = parts.reduce((a, p) => a + p.size, 0);
+        }
         const tParts = Date.now() - T0;
-        if (parts && parts.length && !parts[0].url) { try { await tgUrl(env, parts[0].fid, parts[0].bot); } catch (_) {} }
-        if (!parts || !parts.length) return deny("not_found", 404);
-        const total = parts.reduce((a, p) => a + p.size, 0);
         let start = Number(u.searchParams.get("pos") || 0) || 0;
         if (start < 0 || start >= total) return deny("bad_pos", 416);
         const rng = req.headers.get("range");
@@ -544,7 +577,31 @@ export default {
         // cap the window and let the client ask for the next one (players do this naturally).
         if (end - start + 1 > 402653184) end = start + 402653184 - 1;
         const len = end - start + 1;
-        return new Response(sliceStream(env, parts, start, end), {
+        let body, src = "tg";
+        if (head && start < head.bytes.length) {
+          src = "kv";
+          const hs = head.bytes.subarray(start, Math.min(end + 1, head.bytes.length));
+          if (end < head.bytes.length) body = hs;
+          else {
+            const HL = head.bytes.length;
+            let rest = null;
+            body = new ReadableStream({
+              start(ctrl) { ctrl.enqueue(hs); },
+              async pull(ctrl) {
+                try {
+                  if (!rest) { const ps = await getParts(); if (!ps || !ps.length) throw new Error("no parts"); rest = sliceStream(env, ps, HL, end).getReader(); }
+                  const r = await rest.read();
+                  if (r.done) ctrl.close(); else ctrl.enqueue(r.value);
+                } catch (e) { ctrl.error(e); }
+              },
+            });
+          }
+        } else {
+          if (!parts) { parts = await getParts(); if (!parts || !parts.length) return deny("not_found", 404); }
+          body = sliceStream(env, parts, start, end);
+          if (!head && start === 0 && CTX) CTX.waitUntil(headFill(env, ref, getParts()).catch(() => {}));
+        }
+        return new Response(body, {
           status: rng ? 206 : 200,
           headers: {
             "content-type": "application/octet-stream",
@@ -552,7 +609,8 @@ export default {
             "accept-ranges": "bytes",
             "content-range": `bytes ${start}-${end}/${total}`,
             "cache-control": "no-store",
-            "server-timing": `auth;dur=${tAuth}, parts;dur=${tParts}`,
+            "server-timing": `auth;dur=${tAuth}, head;dur=${tHead}, parts;dur=${tParts}, src;desc=${src}`,
+            "x-fk-timing": `auth=${tAuth} head=${tHead} parts=${tParts} src=${src}`,
           },
         });
       } catch (e) { return deny("stream_failed: " + String((e && e.message) || e), 502); }
@@ -570,7 +628,7 @@ export default {
         // 206 and Content-Range, so seeking and ranges keep working across part boundaries. /parts stays
         // for clients that want to assemble the parts themselves.
         if (ref.startsWith("tg://") && (ref.split("/").pop() || "").startsWith("m:")) {
-          if (CTX) CTX.waitUntil((async () => { const ps = await tgFile(env, ref); if (ps && ps[0] && !ps[0].url) await tgUrl(env, ps[0].fid, ps[0].bot); })().catch(() => {}));
+          if (CTX) CTX.waitUntil(headFill(env, ref, tgFile(env, ref)).catch(() => {}));
           return Response.redirect(u.origin + "/s?ref=" + encodeURIComponent(ref) + "&t=" + encodeURIComponent(u.searchParams.get("t") || ""), 302);
         }
         const direct = await resolveRef(env, ref);
