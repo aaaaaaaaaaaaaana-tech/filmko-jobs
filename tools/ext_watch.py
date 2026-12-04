@@ -109,7 +109,7 @@ def main():
         print("app-jobs scan skipped (hub/pjobs):", e)
     print("candidates:", sorted(work))
     runs = json.loads(gh("run", "list", "-R", REPO, "-w", "publish_ext.yml", "-L", "100", "--json", "displayTitle,status,conclusion").stdout or "[]")
-    PUB_CAP = 4  # max concurrent publish-ext runs (queued+running) so they never take all jobs slots
+    PUB_CAP = 2  # max concurrent publish-ext runs (queued+running) so they never take all jobs slots
     ready = []
     active = sum(1 for r in runs if r["status"] in ("queued", "in_progress", "waiting", "pending"))
     for vid, (tid, path) in sorted(work.items()):
