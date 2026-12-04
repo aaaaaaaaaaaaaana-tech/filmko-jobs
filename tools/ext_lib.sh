@@ -123,8 +123,8 @@ tg_tokens() { # cred -> one token per line
 }
 
 tg_doc() { # bot_token chat_id file name -> file_id on stdout
-  local tok="$1" chat="$2" f="$3" name="$4" now resp ok ra try
-  for try in 1 2 3 4 5; do
+  local tok="$1" chat="$2" f="$3" name="$4" now resp ok ra try maxtry="${TG_TRIES:-14}" desc
+  for try in $(seq 1 "$maxtry"); do
     now="$(date +%s)"
     if [ "$_TG_WIN_T0" = 0 ] || [ $((now - _TG_WIN_T0)) -ge 60 ]; then _TG_WIN_T0="$now"; _TG_WIN_N=0; fi
     if [ "$_TG_WIN_N" -ge 18 ]; then
@@ -136,9 +136,15 @@ tg_doc() { # bot_token chat_id file name -> file_id on stdout
     ok="$(printf '%s' "$resp" | jq -r '.ok // false' 2>/dev/null)"
     if [ "$ok" = true ]; then printf '%s\n' "$(printf '%s' "$resp" | jq -r '.result.document.file_id')"; return 0; fi
     ra="$(printf '%s' "$resp" | jq -r '.parameters.retry_after // 0' 2>/dev/null)"
-    case "$ra" in ''|null|0) ra=5 ;; esac
+    # telegram sometimes reports the wait only in the description ("retry after 8"), even with error 400
+    if [ "$ra" = 0 ] || [ -z "$ra" ] || [ "$ra" = null ]; then
+      desc="$(printf '%s' "$resp" | jq -r '.description // ""' 2>/dev/null)"
+      ra="$(printf '%s' "$desc" | grep -oiE 'retry after [0-9]+' | grep -oE '[0-9]+' | head -n1)"
+    fi
+    # backoff with jitter: the server's wait (or an exponential guess) plus 1-5 s, so parallel runs do not retry in step
+    case "$ra" in ''|null|0) ra=$(( 3 * try )) ;; esac
     [ "$ra" -gt 120 ] 2>/dev/null && ra=120
-    sleep "$ra"
+    sleep $(( ra + 1 + RANDOM % 5 ))
   done
   echo "telegram: sendDocument failed: $(printf '%s' "$resp" | head -c 200 | tr -d '\r\n')" >&2
   return 1
@@ -289,7 +295,7 @@ PY
       # piece. Every part is uploaded as its own document and hashed, a manifest is uploaded last, and
       # the ref points at the manifest; the worker and the app assemble the parts in order.
       # A file that fits in one document gets a plain tg://<chat>/<fid> ref instead.
-      local sz tmpd part n=0 parts_json whole psha psz bi nb
+      local sz tmpd part n=0 parts_json whole psha psz bi nb k
       local -a toks=()
       while IFS= read -r _t; do [ -n "$_t" ] && toks+=("$_t"); done < <(tg_tokens "$cred")
       nb="${#toks[@]}"
@@ -307,9 +313,15 @@ PY
       parts_json=""
       for part in "$tmpd"/p.*; do
         n=$((n + 1))
-        bi=$(( (n - 1) % nb ))
-        fid="$(tg_doc "${toks[$bi]}" "$base" "$part" "$(basename "$f").p$(printf '%03d' $((n - 1)))")" \
-          || { rm -rf "$tmpd"; echo "telegram: part $n upload failed on bot $bi" >&2; return 1; }
+        # round-robin the bots; if one bot is rate limited for this part, hand the part to the next bot
+        # (the manifest records the bot that really holds the part, so reads still go to the right one)
+        fid=""; k=0
+        while [ "$k" -lt "$nb" ]; do
+          bi=$(( (n - 1 + k) % nb ))
+          fid="$(TG_TRIES=$([ "$nb" -gt 1 ] && echo 4 || echo 14) tg_doc "${toks[$bi]}" "$base" "$part" "$(basename "$f").p$(printf '%03d' $((n - 1)))")" && break
+          fid=""; k=$((k + 1))
+        done
+        [ -n "$fid" ] || { rm -rf "$tmpd"; echo "telegram: part $n upload failed on all $nb bots" >&2; return 1; }
         psha="$(sha256sum "$part" | awk '{print $1}')"
         psz="$(stat -c%s "$part")"
         parts_json="${parts_json:+$parts_json,}{\"i\":$n,\"bot\":$bi,\"file_id\":\"$fid\",\"size\":$psz,\"sha256\":\"$psha\"}"

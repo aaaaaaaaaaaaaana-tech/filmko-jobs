@@ -110,6 +110,7 @@ def main():
     print("candidates:", sorted(work))
     runs = json.loads(gh("run", "list", "-R", REPO, "-w", "publish_ext.yml", "-L", "100", "--json", "displayTitle,status,conclusion").stdout or "[]")
     PUB_CAP = 4  # max concurrent publish-ext runs (queued+running) so they never take all jobs slots
+    ready = []
     active = sum(1 for r in runs if r["status"] in ("queued", "in_progress", "waiting", "pending"))
     for vid, (tid, path) in sorted(work.items()):
         rel = gh("release", "view", f"v-{vid}", "-R", REPO, "--json", "publishedAt,createdAt")
@@ -121,11 +122,14 @@ def main():
         mine = [r for r in runs if vid in r.get("displayTitle", "")]
         if any(r["status"] in ("queued", "in_progress", "waiting", "pending") for r in mine): print(vid, "skip: run in progress"); continue
         if sum(1 for r in mine if r.get("conclusion") == "failure") >= 3: print(vid, "skip: 3 failed runs, needs a human"); continue
-        if active >= PUB_CAP: print(vid, f"deferred: {active} publish-ext already active (cap {PUB_CAP})"); continue
-        active += 1
         cmd = ["workflow", "run", "publish_ext.yml", "-R", REPO, "-f", f"id={vid}", "-f", f"title_id={tid}", "-f", "dry_run=false", "-f", "min_copies=1"]
         if path: cmd += ["-f", f"doc_path={path}"]
+        ready.append((0 if path else 1, age, vid, cmd))
+    # series episodes first, then the newest releases first; only PUB_CAP publishes run at once
+    for _p, _a, vid, cmd in sorted(ready, key=lambda x: (x[0], x[1])):
+        if active >= PUB_CAP: print(vid, f"deferred: {active} publish-ext already active (cap {PUB_CAP})"); continue
         if DRY: print(vid, "DRY would dispatch:", " ".join(cmd[3:])); continue
+        active += 1
         r = gh(*cmd); print(vid, "dispatched" if r.returncode == 0 else "dispatch failed: " + r.stderr[:200])
 def sweep_orphans():
     """temporary part-<id> releases (parallel slices) are deleted by fetch right after use; drop any left > 3h (failed run)"""
