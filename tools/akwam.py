@@ -466,12 +466,14 @@ def make_title(item_id, info, meta, sec):
     """مدخل التطبيق: مستند titles/<id> مختوم بمفتاح التطبيق، مخفي لحد ما خط الأنابيب ينشر اللينكات."""
     body = {
         "id": item_id,
-        "name": (meta.get("name") or info["title"]),
+        # الاسم دايماً من المصدر (أكوام). TMDb بيملّي البيانات بس، وعمره ما بيغيّر الاسم
+        "name": info["title"],
         "year": (meta.get("year") or info["year"]),
         "type": info["kind"],
         "section": meta.get("section") or {"am": "ar_movie", "fm": "fo_movie", "as": "ar_series", "fs": "fo_series"}.get(sec, sec),
         "seasons": meta.get("seasons") or 0,
         "tmdb": meta.get("tmdb") or 0,
+        "tmdbName": meta.get("name") or "",
         "poster": meta.get("poster") or "",
         "story": meta.get("story") or "",
         "rating": meta.get("rating") or 0,
