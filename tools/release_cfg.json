@@ -1,10 +1,10 @@
 {
-  "latestCode": 142,
-  "latestName": "2.8.57",
-  "minCode": 142,
+  "latestCode": 144,
+  "latestName": "2.8.59",
+  "minCode": 144,
   "apkUrl": "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk",
-  "apkSha256": "95fadff5aadb8410b1fd292722b199ffa81b50b08ad81a26b6646c450f26d2df",
-  "apkSize": 7866414,
+  "apkSha256": "958c1e8f7242b5ff08fba35859d39f44b0c62a71f41dacc5d5196696d87fed49",
+  "apkSize": 7866417,
   "certSha256": "59b4ce7c7b5c230472888e229ec6eaf92e1a5ef60e6156b3a70d83458bdff117",
   "notesAr": "تحديث مهم",
   "apkUrls": [
