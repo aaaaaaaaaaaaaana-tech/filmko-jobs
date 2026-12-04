@@ -3,6 +3,7 @@ run-name: title audit hide=${{ inputs.hide }}
 on:
   workflow_dispatch:
     inputs:
+      fix: { description: "1 = repair broken posters from TMDb", required: false, default: "0" }
       hide: { description: "1 = hide incomplete published titles from the UI", required: false, default: "0" }
 permissions:
   contents: read
@@ -14,6 +15,8 @@ jobs:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
       HIDE: ${{ inputs.hide }}
+      FIX: ${{ inputs.fix }}
+      TMDB_KEY: ${{ secrets.TMDB_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
