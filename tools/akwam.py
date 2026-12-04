@@ -25,6 +25,8 @@ TOK = os.environ.get("PJS_TOK") or ""
 GH = os.environ.get("GH_TOKEN") or ""
 REPO = os.environ.get("REPO") or ""
 MODE = os.environ.get("MODE") or "auto"
+# طلب بالاسم = أولوية قصوى: التشغيلة بتاخد أكبر عدد شرائح (مكنات) متاح، والحارس التلقائي بيسيب المكان
+PRIO = 1 if MODE == "name" else 0
 
 
 def log(*a):
@@ -272,6 +274,8 @@ def dispatch(item_id, url, referer=""):
         log("    [dry] dispatch", item_id, url[:70])
         return True
     ins = {"id": item_id, "url": url}
+    if PRIO:
+        ins["prio"] = "1"   # بالاسم: كل المكنات للفيلم ده
     if referer:
         ins["referer"] = q(referer)      # سيرفرات الملفات بترفض من غير Referer
     body = json.dumps({"ref": "main", "inputs": ins}).encode()
@@ -643,6 +647,9 @@ def main():
 
     if not on:
         log("الحارس واقف")
+        return 0
+    if PRIO == 0 and name_on and (c.get("nameState") in ("queued", "running") or (c.get("nameReq") or "").strip() and c.get("nameState") in (None, "", "queued")):
+        log("فيه طلب بالاسم شغال — الحارس التلقائي بيسيب المكنات له")
         return 0
     if not preflight(c):
         cfg_set(lastAt=int(time.time() * 1000), lastNote="الكتالوج مش شغال — وقفت من غير ما أنزّل حاجة")
