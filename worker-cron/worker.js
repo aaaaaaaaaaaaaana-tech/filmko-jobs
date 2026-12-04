@@ -478,6 +478,34 @@ async function triggerBackup(env, t) {
   if (ok) await env.STATE.put("last_pub", String(t)); // only advance when the backup really started
 }
 
+
+// آخر نسخة احتياطية: عمرها بالساعات + علامة تعطل، من status.json في مستودع النسخ نفسه.
+// لو النسخ وقفت (سر ناقص، حساب مقفول، جدولة متوقفة) بيبان في /status بدل ما يفضل صامت.
+async function backupFresh(env) {
+  const repo = backupRepo(env);
+  const c = await env.STATE.get("backup_fresh");
+  if (c) { try { const j = JSON.parse(c); if (Date.now() - j.at < 600000) return j; } catch (e) {} }
+  const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
+  const o = { at: Date.now(), repo, ok: false };
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}/contents/backups/status.json`, { headers: h });
+    if (!r.ok) { o.err = "status.json HTTP " + r.status; }
+    else {
+      const j = await r.json();
+      const s = JSON.parse(new TextDecoder().decode(b64urlDec(String(j.content || "").replace(/\n/g, ""))));
+      const t = Number(s.at || s.lastUpload || 0);
+      o.name = s.name || "";
+      o.dest = Object.keys(s.dest || {});
+      if (t) { o.last = t; o.age_h = Math.round((Date.now() - t) / 36000) / 100; }
+      o.ok = !!s.ok && !!t && (Date.now() - t) < 26 * 3600000;
+      if (s.err) o.err = String(s.err).slice(0, 200);
+      if (o.ok === false && !o.err) o.err = t ? "قديمة أكتر من 26 ساعة" : "مفيش وقت في status.json";
+    }
+  } catch (e) { o.err = String((e && e.message) || e).slice(0, 200); }
+  try { await env.STATE.put("backup_fresh", JSON.stringify(o)); } catch (e) {}
+  return o;
+}
+
 export default {
   async scheduled(ev, env) {
     if (ev.cron === "* * * * *") {
@@ -505,6 +533,7 @@ export default {
       o.backup = JSON.parse((await env.STATE.get("backup_state")) || "{}");
       o.last_pub = Number((await env.STATE.get("last_pub")) || 0);
       o.backup_repo = backupRepo(env);
+      o.backup_check = await backupFresh(env);
       return new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
     }
     if (u.pathname === "/whoami") { // diagnostic: reports only what is wrong with the caller's own token
