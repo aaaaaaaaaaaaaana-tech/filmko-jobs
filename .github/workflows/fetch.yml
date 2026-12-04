@@ -418,7 +418,7 @@ jobs:
                     if seg_dispatch "$si"; then echo "slice $si re-dispatched (try ${seg_try[$si]}, was ${st:-no run})"
                     else echo "slice $si re-dispatch failed everywhere (try ${seg_try[$si]})"; fi
                   done
-                  sleep 15
+                  sleep 60   # was 15: 12 coordinators x ~6 API calls per round used up the fleet tokens' 5000/h (403 on every fleet call)
                 done
               fi
               if [ "$segok" = 1 ]; then
