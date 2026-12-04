@@ -33,6 +33,7 @@ jobs:
       TMDB_KEY: ${{ secrets.TMDB_KEY }}
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      SRC: akwam
       MODE: ${{ inputs.mode || 'auto' }}
       MAX_ITEMS: ${{ inputs.max || '20' }}
       FORCE: ${{ inputs.force || '0' }}
