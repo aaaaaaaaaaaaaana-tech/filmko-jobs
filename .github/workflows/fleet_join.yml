@@ -1,0 +1,37 @@
+name: fleet join
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  s:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      A: ${{ secrets.GH_PAT }}
+      B: ${{ secrets.GH_RD1 }}
+      C: ${{ secrets.GH_RD2 }}
+      D: ${{ secrets.GH_RD3 }}
+      X: ${{ secrets.GH_EXTRA }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: add every GH_EXTRA account as slice worker and rebuild GH_FLEET
+        run: |
+          set -u
+          for t in "$A" "$B" "$C" "$D"; do [ -n "$t" ] && echo "::add-mask::$t"; done
+          printf '%s\n' "$X" | while read -r t; do [ -n "$t" ] && echo "::add-mask::$t"; done
+          b64="$(base64 -w0 tools/fleet_encode_seg.yml)"
+          printf 'mostafaahmed-gif/filmko-slices|%s\nadelelhanafe51-design/filmko-slices|%s\n' "$C" "$B" > /tmp/fleet.txt
+          OWN=$(GH_TOKEN="$D" gh api user -q .login); printf '%s/filmko-slices|%s\n' "$OWN" "$D" >> /tmp/fleet.txt
+          ok=0
+          while read -r t; do
+            [ -n "$t" ] || continue
+            OWN=$(GH_TOKEN="$t" gh api user -q .login 2>/dev/null); [ -n "$OWN" ] || { echo "token invalid, skipped"; continue; }
+            GH_TOKEN="$t" gh api "repos/$OWN/filmko-slices" -q .full_name >/dev/null 2>&1 || GH_TOKEN="$t" gh repo create "$OWN/filmko-slices" --public --description worker >/dev/null || { echo "create failed $OWN"; continue; }
+            sha="$(GH_TOKEN="$t" gh api "repos/$OWN/filmko-slices/contents/.github/workflows/encode_seg.yml" -q .sha 2>/dev/null || true)"
+            args=(-f message="slice worker" -f content="$b64"); [ -n "$sha" ] && args+=(-f sha="$sha")
+            GH_TOKEN="$t" gh api -X PUT "repos/$OWN/filmko-slices/contents/.github/workflows/encode_seg.yml" "${args[@]}" -q .commit.sha >/dev/null || { echo "push failed $OWN"; continue; }
+            printf '%s' "$A" | GH_TOKEN="$t" gh secret set HOME_TOKEN -R "$OWN/filmko-slices" || { echo "secret failed $OWN"; continue; }
+            printf '%s/filmko-slices|%s\n' "$OWN" "$t" >> /tmp/fleet.txt; ok=$((ok+1)); echo "joined $OWN"
+          done <<< "$X"
+          GH_TOKEN="$A" gh secret set GH_FLEET -R "$GITHUB_REPOSITORY" < /tmp/fleet.txt && echo "GH_FLEET set: $(wc -l < /tmp/fleet.txt) accounts ($ok extra)"
+          rm -f /tmp/fleet.txt
