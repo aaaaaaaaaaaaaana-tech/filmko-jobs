@@ -5,5 +5,5 @@ const r = await (await fetch(`${base}/titles?pageSize=100`, { headers: { Authori
 for (const d of r.documents || []) {
   const id = d.name.split('/').pop(); if (d.fields?.published?.booleanValue !== true) continue;
   let t = {}; try { t = sealDec(process.env.SEAL_KEY, id, d.fields._c.stringValue); } catch {}
-  console.log('T', id, JSON.stringify(t.name), t.type, t.year, 'poster=' + String(t.poster || '').replace('https://image.tmdb.org/t/p/', ''), 'plainkeys=' + Object.keys(d.fields).filter((k) => k !== '_c').join(','), 'plainposter=' + (d.fields.poster?.stringValue || '').slice(-22));
+  console.log('T', id, JSON.stringify(t.name), t.type, t.section, t.year, 'sec=' + t.section);
 }
