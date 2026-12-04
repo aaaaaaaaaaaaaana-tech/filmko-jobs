@@ -45,7 +45,7 @@ jobs:
           declare -A TRY LASTD RES
           idle=0; end=$(( $(date +%s) + 3300 ))
           while [ "$(date +%s)" -lt "$end" ]; do
-            DETS="$(gh release list -L 100 --json tagName,createdAt -q '.[]|select(.tagName|startswith("det-"))|"\(.tagName) \(.createdAt|fromdateiso8601)"' 2>/dev/null || true)"
+            DETS="$(gh release list -L 100 --json tagName,createdAt -q '.[]|select(.tagName|startswith("det-"))|"\(.tagName) \(.createdAt|fromdateiso8601)"' 2>/dev/null | sort -k2 -nr | head -16 || true)"
             if [ -z "$DETS" ]; then idle=$((idle+1)); [ "$idle" -ge 3 ] && break; sleep 20; continue; fi
             idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
             # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
@@ -125,7 +125,7 @@ jobs:
               echo "$TAG: $nd/$nseg slices done"
             done <<< "$DETS"
             [ "${ONCE:-}" = 1 ] && break
-            sleep 45
+            sleep 150
           done
           # more detached films may remain: chain a fresh watcher (cron is the backup)
           if [ -n "$(gh release list -L 100 --json tagName -q '.[]|select(.tagName|startswith("det-"))|.tagName' 2>/dev/null)" ]; then gh workflow run seg_watch.yml >/dev/null 2>&1 || true; fi
