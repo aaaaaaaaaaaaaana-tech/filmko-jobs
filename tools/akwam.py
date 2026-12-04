@@ -568,6 +568,41 @@ def ensure_actors(meta):
             log("   ! actor", pid, str(e)[:50])
 
 
+def applog(key, text):
+    """سطر في تاب السجل جوه التطبيق (التاب بيعرض مستندات pjstatus: stage + state + at)."""
+    if DRY or not (PROJ and TOK):
+        return
+    m = "updateMask.fieldPaths=stage&updateMask.fieldPaths=state&updateMask.fieldPaths=reason&updateMask.fieldPaths=reasonAr&updateMask.fieldPaths=at"
+    body = {"fields": {"stage": {"stringValue": text}, "state": {"stringValue": "ok"}, "reason": {"stringValue": ""},
+                       "reasonAr": {"stringValue": ""}, "at": {"timestampValue": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}}}
+    fs("pjstatus/%s?%s" % (key, m), "PATCH", body)
+
+
+def retry_tmdb():
+    """عناوين اتنشرت من غير بيانات TMDb: نحاول تاني تلقائي في كل تشغيلة، ولو نجح نملا الحقول الفاضية بس."""
+    n = 0
+    for doc_id, f in (fs_query("catalog") or []):
+        if n >= 12:
+            break
+        if str(f.get("noTmdb")).lower() != "true":
+            continue
+        item_id = "ak" + doc_id[:10]
+        meta = tmdb_meta(str(f.get("title") or ""), str(f.get("year") or ""), str(f.get("kind") or "movie"))
+        n += 1
+        if not meta or not meta.get("tmdb"):
+            continue
+        body = {k: meta.get(k) for k in ("poster", "story", "rating", "genre", "country", "language", "cast", "castIds", "seasons", "tmdb")}
+        body["id"] = item_id
+        ensure_actors(meta)
+        r = subprocess.run(["node", "tools/title_refresh.mjs"], input=json.dumps(body), text=True, capture_output=True, timeout=120)
+        if r.returncode == 0:
+            fs_set("catalog/" + doc_id, {"noTmdb": False})
+            applog("tmdbfix-" + item_id, "اتحدّثت بيانات TMDb - %s" % f.get("title"))
+            log("   TMDb اتحدّث:", f.get("title"), (r.stdout or "").strip()[:60])
+        else:
+            log("   ! تحديث TMDb فشل:", f.get("title"), (r.stderr or r.stdout or "")[:80])
+
+
 def make_title(item_id, info, meta, sec):
     """مدخل التطبيق: مستند titles/<id> مختوم بمفتاح التطبيق، مخفي لحد ما خط الأنابيب ينشر اللينكات."""
     body = {
@@ -747,6 +782,7 @@ def take_series(info, sec):
     meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
     if not meta:
         log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- المسلسل هيتنشر بالاسم بس، بدون بوستر/وصف/تقييم/كاست")
+        applog("nodata-ak" + cat_key(info["title"], info["year"], info["kind"])[:10], "نُشر بدون بيانات TMDb - %s" % info["title"])
     item_id, how = find_series_doc(info, meta)
     k = cat_key(info["title"], info["year"], info["kind"])
     if item_id:
@@ -797,7 +833,7 @@ def take_series(info, sec):
         n_new += 1
         time.sleep(1)
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
-                            "src": sec, "page": info["url"], "eps": len(eps), "tmdb": int(meta.get("tmdb") or 0) if meta else 0,
+                            "src": sec, "page": info["url"], "eps": len(eps), "tmdb": int(meta.get("tmdb") or 0) if meta else 0, "noTmdb": not meta,
                             "at": int(time.time() * 1000), "state": "queued"}, merge=False)
     log("   + مسلسل:", info["title"], "— على المصدر", len(eps), "حلقة، موجودة عندنا", have, "، ناقصة وهتتنزل", n_new)
     return "new" if n_new else "dup"
@@ -850,12 +886,13 @@ def take(info, sec):
     meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
     if not meta:
         log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- هيتنشر بالاسم بس")
+        applog("nodata-" + item_id, "نُشر بدون بيانات TMDb - %s" % info["title"])
     make_title(item_id, info, meta, sec)
     if not dispatch(item_id, best["page"], info["url"]):
         fs_unclaim(k)
         return "err"
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
-                            "src": sec, "link": link, "page": best["page"], "size": size,
+                            "src": sec, "link": link, "page": best["page"], "size": size, "noTmdb": not meta,
                             "at": int(time.time() * 1000), "state": "queued"})
     if spath and ident:
         fs_set(spath, {"src": src, "ident": ident, "titleId": item_id,
@@ -952,6 +989,7 @@ def take_generic(page_url, sig, sec):
     gmeta = tmdb_meta(info["title"], info["year"], info["kind"])
     if not gmeta:
         log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- هيتنشر بالاسم بس، بدون بوستر/وصف/تقييم/كاست")
+        applog("nodata-ak" + k[:10], "نُشر بدون بيانات TMDb - %s" % info["title"])
     make_title("ak" + k[:10], info, gmeta, sec)
     if not dispatch("ak" + k[:10], link, page_url):
         fs_unclaim(k)
@@ -960,7 +998,7 @@ def take_generic(page_url, sig, sec):
         fs_set(srckey_path(gsrc, gident), {"src": gsrc, "ident": gident, "titleId": "ak" + k[:10],
                                             "name": info["title"], "at": int(time.time() * 1000)}, merge=False)
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
-                            "src": sec, "link": link, "size": total,
+                            "src": sec, "link": link, "size": total, "noTmdb": not gmeta,
                             "at": int(time.time() * 1000), "state": "queued"})
     log("   + اتاخد:", info["title"], "—", round(total / 1048576), "MB")
     return "new"
@@ -1010,6 +1048,16 @@ def main():
     old_on = c.get("oldOn") is True or c.get("oldOn") == "true" or (force and MODE == "old")
     name_on = c.get("nameOn") is True or c.get("nameOn") == "true" or (force and MODE == "name")
     req = (c.get("nameReq") or "").strip()
+    if MODE != "card":
+        try:
+            retry_tmdb()      # عناوين ناقصة بيانات TMDb: محاولة تلقائية في كل تشغيلة، من أي حارس
+        except Exception as e:
+            log("! إعادة TMDb:", str(e)[:80])
+
+    if MODE == "tmdbfix":
+        rows = [x for x in (fs_query("catalog") or []) if str(x[1].get("noTmdb")).lower() == "true"]
+        log("TMDB-FIX catalog rows without TMDb:", len(rows), "of", len(fs_query("catalog") or []))
+        return 0
 
     if MODE == "cfgdump":
         for k in sorted(c):
@@ -1156,6 +1204,7 @@ def main():
         reconcile()
     except Exception as e:
         log("! تصحيح ذاتي:", str(e)[:80])
+
     log("حارس الجديد" + ("" if akwam_src else " — مصدر متعلم: " + str(sig.get("host"))))
     total_new, seen = 0, 0
     if not akwam_src:
