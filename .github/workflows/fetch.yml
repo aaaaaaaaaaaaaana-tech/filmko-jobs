@@ -59,6 +59,7 @@ jobs:
       SOURCES: ${{ inputs.sources }}
       REFERER: ${{ inputs.referer }}
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      GH_FLEET: ${{ secrets.GH_FLEET }}
       MIRROR_REPOS: ${{ secrets.MIRROR_REPOS }}
       OBJ_ENDPOINT: ${{ secrets.OBJ_ENDPOINT }}
       OBJ_BUCKET: ${{ secrets.OBJ_BUCKET }}

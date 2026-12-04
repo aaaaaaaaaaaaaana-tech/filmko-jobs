@@ -46,7 +46,11 @@ try {
     owners.add(o); uniq.push(line);
   }
   out.length = 0; out.push(...uniq);
+  if (!out.length && process.env.GH_FLEET) out.push(...process.env.GH_FLEET.split('\n').map(x => x.trim()).filter(Boolean));
   process.stdout.write(out.join('\n') + (out.length ? '\n' : ''));
 } catch (e) {
+  // Firestore unreadable (quota): fall back to the static fleet list from the GH_FLEET secret (owner/repo|token per line)
+  const fb = (process.env.GH_FLEET || '').split('\n').map(x => x.trim()).filter(Boolean);
+  process.stdout.write(fb.join('\n') + (fb.length ? '\n' : ''));
   process.exit(0);
 }
