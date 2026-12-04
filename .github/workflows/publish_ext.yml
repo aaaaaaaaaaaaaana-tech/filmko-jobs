@@ -51,6 +51,7 @@ jobs:
         telegram|telegram|${{ secrets.TG_BOT_TOKEN }},${{ secrets.TG_BOT_TOKEN_2 }},${{ secrets.TG_BOT_TOKEN_3 }}|${{ secrets.TG_CHAT_ID }}
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      ENC_KEY_B64: ${{ secrets.ENC_KEY_B64 }}
       TMDB_KEY: ${{ secrets.TMDB_KEY }}
     steps:
       - uses: actions/checkout@v5

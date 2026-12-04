@@ -300,7 +300,8 @@ if [ -n "$KEY2_OK" ]; then :
 elif [ -n "$existing_k" ] && [ "$(printf '%s' "$existing_k" | base64 -d 2>/dev/null | wc -c)" = "32" ]; then
   echo "vkeys/$ID: existing k valid (32 bytes) - kept"
 else
-  enc_key_b64="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/secrets/enc" | secrets_key "secrets/enc")"
+  enc_key_b64="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/secrets/enc" | secrets_key "secrets/enc" || true)"
+  [ -n "$enc_key_b64" ] || { enc_key_b64="${ENC_KEY_B64:-}"; [ -n "$enc_key_b64" ] && echo "secrets/enc read failed (429): using the stored copy of the unwrap key"; }
   [ -n "$enc_key_b64" ] || { echo "ABORT: secrets/enc private key unreadable - GitHub release untouched"; exit 1; }
   printf '%s' "$enc_key_b64" | base64 -d > /tmp/enc_priv.der 2>/dev/null
   openssl pkey -inform DER -in /tmp/enc_priv.der -out /tmp/enc_priv.pem 2>/dev/null
