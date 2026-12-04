@@ -57,7 +57,8 @@ def main():
     try:
         _api = json.loads(gh("api", f"repos/{REPO}/releases?per_page=100", "--jq", "[.[]|{t:.tag_name,a:[.assets[].name]}]").stdout or "[]")
     except Exception: _api = []
-    _ASSETS = {x["t"]: x["a"] for x in _api}; _TAGS = set(_ASSETS) | {r.get("tagName", "") for r in _rl}
+    if not isinstance(_api, list): print("releases api unexpected:", str(_api)[:120]); _api = []
+    _ASSETS = {x["t"]: x["a"] for x in _api if isinstance(x, dict)}; _TAGS = set(_ASSETS) | {r.get("tagName", "") for r in _rl}
     print('releases v-*:', len(ids), 'episodes:', sum(1 for x in ids if _EPRX.match(x)), 'films:', sum(1 for x in ids if _FILM.match(x)))
     for i in sorted(ids):
         if i in work: continue
@@ -72,7 +73,7 @@ def main():
         elif _EPRX.match(i):
             try: f = fs(base + "/pjstatus/" + i, t).get("fields", {})
             except Exception as _e:
-                if "429" in str(_e) and any(a.endswith(".key") for a in _ASSETS.get("v-" + i, [])):
+                if "429" in str(_e) and (any(a.endswith(".key") for a in _ASSETS.get("v-" + i, [])) or (not _ASSETS and ("v-" + i) in _TAGS)):
                     f = {"stage": {"stringValue": "fetch"}, "state": {"stringValue": "ok"}}
                 else: continue
             if f.get("stage", {}).get("stringValue") == "fetch" and f.get("state", {}).get("stringValue") == "ok":
