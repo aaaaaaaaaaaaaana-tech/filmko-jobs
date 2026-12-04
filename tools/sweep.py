@@ -91,6 +91,29 @@ for line in sys.stdin:
         try: sweep_repo(tok, repo)
         except Exception as e: rec(deferred, repo=repo, name="*", why=f"error {type(e).__name__}")
 
+
+AR = {"orphan: no title, status, mirror or claim, older than 24h": "يتيم بلا عمل ولا حالة ولا مرايا، أقدم من 24 ساعة",
+      "slice/test leftover older than 24h": "بقايا شريحة/اختبار أقدم من 24 ساعة", "older than 1 day": "أقدم من يوم",
+      "younger than 24h": "أصغر من 24 ساعة", "a workflow run is active": "فيه تشغيل شغال", "Firestore not readable": "قاعدة البيانات مش مقروءة",
+      "claims not readable": "الـclaims مش مقروءة", "a claim refers to it": "فيه claim بيشير له"}
+def ar(w):
+    if w.startswith("still referenced"): return "لسه مربوط بعمل: " + w.split(": ", 1)[1]
+    return AR.get(w, w)
+def mb(n): return f"{n/1073741824:.2f}GB" if n >= 1073741824 else f"{n/1048576:.1f}MB"
+def pj(i, text):
+    """one line in the admin app's Log tab: it lists pjstatus docs (stage text, state, time), newest first."""
+    if not FS: return
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    body = {"fields": {"stage": {"stringValue": text}, "state": {"stringValue": "ok"}, "reason": {"stringValue": ""}, "reasonAr": {"stringValue": ""}, "at": {"timestampValue": at}}}
+    m = "updateMask.fieldPaths=stage&updateMask.fieldPaths=state&updateMask.fieldPaths=reason&updateMask.fieldPaths=reasonAr&updateMask.fieldPaths=at"
+    r = urllib.request.Request(f"https://firestore.googleapis.com/v1/projects/{PROJ}/databases/(default)/documents/pjstatus/{i}?{m}", method="PATCH",
+        data=json.dumps(body).encode(), headers={"Authorization": "Bearer " + FS, "Content-Type": "application/json"})
+    try: urllib.request.urlopen(r, timeout=30).read()
+    except Exception as e: print("log line failed", i, type(e).__name__)
+_dk = NOW.strftime("%Y%m%d")
+pj(f"sweep-{_dk}-00", f"المسح اليومي: اتمسح {len(deleted)} ، حرّر {mb(sum(d['size'] for d in deleted))} ، اتأجل {len(deferred)}")
+for n, d in enumerate(deleted, 1): pj(f"sweep-{_dk}-{n:02d}", f"اتمسح: {d['name']} ({d['type']}) {mb(d['size'])} على {d['repo'].split('/')[0]} — {ar(d['why'])}")
+for n, d in enumerate([x for x in deferred if x['name'] != '*'][:10], 1): pj(f"sweep-{_dk}-d{n:02d}", f"مؤجل: {d['name']} {mb(d.get('size', 0))} — {ar(d['why'])}")
 freed = sum(d["size"] for d in deleted)
 day = NOW.strftime("%Y-%m-%d")
 os.makedirs("sweep/log", exist_ok=True)
