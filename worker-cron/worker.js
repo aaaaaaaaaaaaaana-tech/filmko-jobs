@@ -208,11 +208,21 @@ async function partsOf(env, ref, withUrls, origin, tok) {
 
 async function resolveRef(env, ref, botIdx) {
   if (ref.startsWith("tg://")) {
-    const bot = tgBot(env, botIdx);
-    if (!bot) return null;
+    // a file id is only readable by the bot that uploaded it: try the indexed bot first, then every other
+    // configured bot (TG_BOTS entries and the legacy TG_TOKEN), so a re-ordered list never breaks reads
     const fid = ref.split("/").pop();
-    const j = await (await fetch(`https://api.telegram.org/bot${bot.token}/getFile?file_id=${encodeURIComponent(fid)}`)).json();
-    return j.ok ? `https://api.telegram.org/file/bot${bot.token}/${j.result.file_path}` : null;
+    const list = tgBots(env).map((b) => b.token);
+    if (env.TG_TOKEN && !list.includes(env.TG_TOKEN)) list.push(env.TG_TOKEN);
+    if (!list.length) return null;
+    const k = Number.isFinite(botIdx) ? Math.min(Math.max(0, botIdx | 0), list.length - 1) : 0;
+    const order = [list[k], ...list.filter((_, i) => i !== k)];
+    for (const tk of order) {
+      try {
+        const j = await (await fetch(`https://api.telegram.org/bot${tk}/getFile?file_id=${encodeURIComponent(fid)}`)).json();
+        if (j.ok) return `https://api.telegram.org/file/bot${tk}/${j.result.file_path}`;
+      } catch (e) {}
+    }
+    return null;
   }
   if (ref.startsWith("kd://")) {
     const [, drive, fid] = ref.match(/^kd:\/\/(\d+)\/(\d+)$/) || [];
