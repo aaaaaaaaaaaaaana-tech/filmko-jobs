@@ -43,3 +43,20 @@ jobs:
           for (const r of rows) console.log('row', JSON.stringify({provider: r.provider, name: r.name, on: r.on, base: String(r.base||'').replace(/^https?:\/\//,''), ncred: String(r.cred||'').split(',').filter(Boolean).length}));
           JS
           node r.mjs
+      - name: src_video items (no tokens)
+        run: |
+          cat > s.mjs <<'JS'
+          import { fsToken, fsClient, sealDec } from './tools/fs.mjs';
+          const { token, project } = await fsToken(process.env.FIREBASE_SA);
+          const db = fsClient(token, project);
+          for (const id of ['src_video', 'src_download', 'src_backup']) {
+            const d = await db.getDoc('secrets/' + id);
+            const sealed = d?.fields?._c?.stringValue;
+            let data = null, aadUsed = '';
+            if (sealed) for (const aad of ['secrets/' + id, id]) { try { data = sealDec(process.env.SEAL_KEY, aad, sealed); aadUsed = aad; break; } catch {} }
+            const items = Array.isArray(data?.items) ? data.items : [];
+            console.log('doc', id, 'exists', !!d, 'sealed', !!sealed, 'decoded', !!data, 'aad', aadUsed, 'items', items.length);
+            for (const it of items) console.log('item', id, JSON.stringify({ name: it.name, enabled: it.enabled, repo: it.extra && it.extra.repo, tokenLen: String(it.key || '').length }));
+          }
+          JS
+          node s.mjs
