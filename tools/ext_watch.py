@@ -73,7 +73,7 @@ def main():
         elif _EPRX.match(i):
             try: f = fs(base + "/pjstatus/" + i, t).get("fields", {})
             except Exception as _e:
-                if "429" in str(_e) and (any(a.endswith(".key") for a in _ASSETS.get("v-" + i, [])) or (not _ASSETS and ("v-" + i) in _TAGS)):
+                if "429" in str(_e) and any(a.endswith(".key2") for a in _ASSETS.get("v-" + i, [])):
                     f = {"stage": {"stringValue": "fetch"}, "state": {"stringValue": "ok"}}
                 else: continue
             if f.get("stage", {}).get("stringValue") == "fetch" and f.get("state", {}).get("stringValue") == "ok":
