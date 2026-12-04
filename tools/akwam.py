@@ -105,7 +105,11 @@ def head_ok(url, referer=None):
 
 
 # ---------------------------------------------------------------- Firestore (REST)
+LAST_FS_CODE = [0]    # كود آخر طلب فشل (404 = مش موجود فعلاً، غير كده = خطأ مؤقت)
+
+
 def fs(path, method="GET", body=None):
+    LAST_FS_CODE[0] = 0
     if not (PROJ and TOK):
         return None
     url = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/%s" % (PROJ, path)
@@ -119,11 +123,13 @@ def fs(path, method="GET", body=None):
         with urllib.request.urlopen(r, timeout=30) as f:
             return json.loads(f.read().decode() or "{}")
     except urllib.error.HTTPError as e:
+        LAST_FS_CODE[0] = e.code
         if e.code == 404:
             return None
         log("  ! fs", method, path[:60], e.code)
         return None
     except Exception as e:
+        LAST_FS_CODE[0] = -1
         log("  ! fs", method, path[:60], e)
         return None
 
@@ -207,6 +213,16 @@ def cfg():
     c = fs_get_fields("config/akwam")
     if c:
         return c
+    if LAST_FS_CODE[0] != 404:
+        # قراءة فشلت بخطأ مؤقت (مش "المستند مش موجود"): ممنوع نكتب القيم الافتراضية فوق إعدادات المستخدم
+        for _t in range(3):
+            time.sleep(3)
+            c = fs_get_fields("config/akwam")
+            if c:
+                return c
+        if LAST_FS_CODE[0] != 404:
+            log("تحذير: قراءة config/akwam فشلت (خطأ مؤقت) — مش هكتب فوقه، شغال بالقيم الافتراضية في الذاكرة بس")
+            return dict(DEFAULTS)
     local = os.environ.get("AKWAM_CFG_JSON") or ""
     if local:
         try:
