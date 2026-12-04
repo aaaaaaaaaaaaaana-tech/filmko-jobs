@@ -340,6 +340,25 @@ def qrank(link):
     return 0
 
 
+def episode_dead(item_id):
+    """آخر تشغيلة fetch للحلقة دي خلصت بفشل/إلغاء ومفيش تشغيلة شغالة: يبقى لازم تتعاد (من غير تغيير لأي حلقة شغالة أو ناجحة)"""
+    if not (GH and REPO):
+        return False
+    u = "https://api.github.com/repos/%s/actions/workflows/fetch.yml/runs?per_page=100" % REPO
+    try:
+        r = urllib.request.Request(u, headers={"Authorization": "Bearer " + GH, "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(r, timeout=30) as f:
+            d = json.loads(f.read().decode())
+        mine = [x for x in d.get("workflow_runs", []) if (x.get("display_title") or "") == "fetch " + item_id]
+        if not mine:
+            return False
+        if any(x.get("status") != "completed" for x in mine):
+            return False
+        return all(x.get("conclusion") in ("failure", "cancelled", "timed_out") for x in mine) and len(mine) < 4
+    except Exception:
+        return False
+
+
 def dispatched_before(item_id):
     """fetch.yml بيسجّل عنوان التشغيلة fetch <id> — لو موجود يبقى اتبعت قبل كده"""
     if not (GH and REPO):
@@ -878,8 +897,12 @@ def take_series(info, sec):
             have += 1
             continue    # الحلقة منشورة فعلاً (لينك تشغيل موجود): مفيش إعادة تنزيل
         if fs_get_fields(epath).get("epId") or (edoc.get("createdAt") and dispatched_before(ep_id)):
-            have += 1
-            continue
+            if episode_dead(ep_id):
+                log("   ~ حلقة %s: التشغيلة السابقة فشلت، هتتعاد (الشرائح الخالصة بتتستخدم تاني)" % sk)
+                fs_unclaim(ep_id)
+            else:
+                have += 1
+                continue
         einfo = item_info(e["url"])
         best, size = pick_best(einfo) if einfo else (None, 0)
         if not best:
