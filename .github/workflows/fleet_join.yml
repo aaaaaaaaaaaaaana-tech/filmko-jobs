@@ -1,5 +1,11 @@
 name: fleet join
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/20 * * * *'
+concurrency:
+  group: fleet-join
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
