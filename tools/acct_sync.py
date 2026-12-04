@@ -27,6 +27,8 @@ rows = [l.strip().split("|", 1) for l in open("/tmp/fleet.txt") if "|" in l]
 ok_all = True
 for repo, tok in rows:
     owner, name = repo.split("/", 1)
+    if repo.lower() == os.environ.get("GITHUB_REPOSITORY","").lower() or name.lower() == "filmko-jobs":
+        print(f"[{repo}] is the main repo - never overwritten, skipped"); continue
     s, u = api(tok, "GET", "/user")
     if s != 200:
         print(f"[{repo}] token not valid ({s}) - skipped"); ok_all = False; continue

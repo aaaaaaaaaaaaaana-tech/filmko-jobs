@@ -42,7 +42,7 @@ try {
   const uniq = [];
   for (const line of out) {
     const o = line.split('/')[0].toLowerCase();
-    if (owners.has(o)) { if (!(mainOwner && o === mainOwner && line.toLowerCase().startsWith(String(process.env.GITHUB_REPOSITORY).toLowerCase() + '|'))) continue; uniq.push(line); continue; }
+    if (owners.has(o)) continue;
     owners.add(o); uniq.push(line);
   }
   out.length = 0; out.push(...uniq);
