@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { fsToken, sealDec } from './fs.mjs';
 const mode = process.argv[2] || 'full', ONE = process.argv[3] || '', WIDS = process.argv.slice(4).filter(Boolean);
+if (mode === 'appcfg') { fs.mkdirSync('work/cat', { recursive: true }); fs.writeFileSync('work/cat/app.json', JSON.stringify({ cfg: JSON.parse(process.env.APPCFG) })); console.log('app.json written from release inputs (no reads)'); process.exit(0); }
 const SITE = process.env.SITE || 'filmko-main', BASE = `https://${SITE}.web.app/cat/`;
 async function prevEarly() { try { const r = await fetch(`https://${process.env.SITE || 'filmko-main'}.web.app/cat/index.json`, { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) return await r.json(); } catch {} return null; }
 if (process.env.EVENT === 'schedule') { const p0 = await prevEarly(); if (p0 && Date.now() - (p0.fullAt || 0) < 170 * 60000) { console.log('catalog fresh, skipped (no reads)'); fs.mkdirSync('work/cat', { recursive: true }); process.exit(0); } }

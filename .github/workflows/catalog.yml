@@ -6,6 +6,7 @@ on:
       mode: { description: "full | one", required: false, default: "full" }
       title_id: { required: false, default: "" }
       work_id: { required: false, default: "" }
+      appcfg: { required: false, default: "" }
   schedule:
     - cron: "7,27,47 * * * *"
 permissions:
@@ -21,6 +22,7 @@ jobs:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
       EVENT: ${{ github.event_name }}
+      APPCFG: ${{ inputs.appcfg }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
