@@ -60,6 +60,7 @@ def main():
         if _FILM.match(i):
             try: fs(base + "/titles/" + i, t)
             except Exception as _e:
+                print('DBG film', i, str(_e)[:60])
                 # قراءة واقفة (429): فيلم من الحارس عدّى بوابة TMDb وقت الإنشاء (release pg-<id>) يتنشر من غير قراءة
                 if "429" in str(_e) and gh("release", "view", "pg-" + i, "-R", REPO).returncode == 0:
                     print(i, "write-only publish (pregated)")
@@ -68,6 +69,7 @@ def main():
         elif _EPRX.match(i):
             try: f = fs(base + "/pjstatus/" + i, t).get("fields", {})
             except Exception as _e:
+                print('DBG ep', i, str(_e)[:60], gh("release", "view", "v-" + i, "-R", REPO, "--json", "assets", "-q", "[.assets[].name]|map(select(endswith(\".key\")))|length").stdout.strip()[:20])
                 if "429" in str(_e) and gh("release", "view", "v-" + i, "-R", REPO, "--json", "assets", "-q", "[.assets[].name]|map(select(endswith(\".key\")))|length").stdout.strip() not in ("", "0"):
                     f = {"stage": {"stringValue": "fetch"}, "state": {"stringValue": "ok"}}
                 else: continue
