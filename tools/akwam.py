@@ -27,6 +27,7 @@ REPO = os.environ.get("REPO") or ""
 MODE = os.environ.get("MODE") or "auto"
 # طلب بالاسم = أولوية قصوى: التشغيلة بتاخد أكبر عدد شرائح (مكنات) متاح، والحارس التلقائي بيسيب المكان
 PRIO = 1 if MODE == "name" else 0
+NAME_TID = None   # TMDb id اللي الأدمن أكّده بالكارت (وضع الاسم بس)
 
 
 def log(*a):
@@ -294,40 +295,148 @@ def dispatch(item_id, url, referer=""):
 TMDB = os.environ.get("TMDB_KEY") or ""
 
 
-def tmdb_meta(title, year, kind):
-    """بيانات TMDb للعمل: الاسم، السنة، البوستر، القصة، التقييم، النوع، البلد، اللغة، الأبطال"""
+LANGS_AR = {"ar": "العربية", "en": "الإنجليزية", "hi": "الهندية", "tr": "التركية", "ko": "الكورية", "ja": "اليابانية",
+            "fr": "الفرنسية", "es": "الإسبانية", "de": "الألمانية", "it": "الإيطالية", "zh": "الصينية", "ru": "الروسية",
+            "pt": "البرتغالية", "fa": "الفارسية", "ur": "الأردية", "th": "التايلاندية", "id": "الإندونيسية"}
+CTRY_AR = {"EG": "مصر", "SA": "السعودية", "AE": "الإمارات", "KW": "الكويت", "LB": "لبنان", "SY": "سوريا", "JO": "الأردن",
+           "MA": "المغرب", "DZ": "الجزائر", "TN": "تونس", "IQ": "العراق", "QA": "قطر", "BH": "البحرين", "OM": "عُمان",
+           "PS": "فلسطين", "SD": "السودان", "LY": "ليبيا", "YE": "اليمن", "US": "الولايات المتحدة", "GB": "المملكة المتحدة",
+           "FR": "فرنسا", "DE": "ألمانيا", "IT": "إيطاليا", "ES": "إسبانيا", "TR": "تركيا", "IN": "الهند", "KR": "كوريا الجنوبية",
+           "JP": "اليابان", "CN": "الصين", "CA": "كندا", "AU": "أستراليا", "RU": "روسيا", "MX": "المكسيك", "BR": "البرازيل",
+           "HK": "هونغ كونغ", "TH": "تايلاند", "SE": "السويد", "DK": "الدنمارك", "NO": "النرويج", "IE": "أيرلندا", "NL": "هولندا",
+           "BE": "بلجيكا", "PL": "بولندا", "AR": "الأرجنتين", "NZ": "نيوزيلندا", "ZA": "جنوب أفريقيا"}
+
+
+def _tm(path, **kw):
+    kw["api_key"] = TMDB
+    try:
+        return json.loads(get("https://api.themoviedb.org/3" + path + "?" + urllib.parse.urlencode(kw)) or "{}")
+    except Exception:
+        return {}
+
+
+def _latin(t):
+    t = t or ""
+    return bool(t) and sum(1 for ch in t if ch.isalpha() and ord(ch) < 0x250) >= max(1, len([c for c in t if c.isalpha()]) * 0.6)
+
+
+def _pick_poster(imgs, langs):
+    ps = imgs.get("posters") or []
+    for lg in langs:
+        cand = [x for x in ps if x.get("iso_639_1") == lg]
+        if cand:
+            cand.sort(key=lambda x: -(x.get("vote_average") or 0))
+            return cand[0].get("file_path") or ""
+    return ""
+
+
+def tmdb_full(tid, kind):
+    """بيانات كاملة للتطبيق. عربي: الاسم والبوستر والأبطال بالعربي. أجنبي: الاسم والبوستر بلغته، القصة بالعربي."""
+    tvk = kind in ("series", "tv")
+    base = "/tv/%s" % tid if tvk else "/movie/%s" % tid
+    det = _tm(base, language="ar", append_to_response="credits")
+    if not det.get("id"):
+        return {}
+    lc = det.get("original_language") or ""
+    arabic = lc == "ar"
+    imgs = _tm(base + "/images", include_image_language="ar,en,%s,null" % (lc or "en"))
+    orig = det.get("original_name") if tvk else det.get("original_title")
+    ar_name = det.get("name") if tvk else det.get("title")
+    if arabic:
+        name = ar_name if ar_name else orig
+        if not re.search(r"[\u0600-\u06FF]", name or "") and re.search(r"[\u0600-\u06FF]", orig or ""):
+            name = orig
+        poster = _pick_poster(imgs, ["ar", "en"]) or det.get("poster_path") or ""
+    else:
+        name = orig if _latin(orig) else ""
+        if not name:
+            en = _tm(base, language="en-US")
+            name = (en.get("name") if tvk else en.get("title")) or orig or ar_name
+        poster = _pick_poster(imgs, [lc, "en"]) or ""
+        if not poster:
+            poster = det.get("poster_path") or ""
+    story = det.get("overview") or ""
+    if not story:
+        story = (_tm(base, language="en-US").get("overview") or "")
+    cast = [c.get("name", "") for c in ((det.get("credits") or {}).get("cast") or []) if c.get("name")][:12]
+    if arabic and cast:
+        pass
+    codes = (det.get("origin_country") or []) if tvk else [c.get("iso_3166_1") for c in (det.get("production_countries") or [])]
+    country = "، ".join([CTRY_AR.get(c, c) for c in codes if c][:2])
+    yr = (det.get("first_air_date") if tvk else det.get("release_date")) or ""
+    return {"name": name, "year": yr[:4], "poster": ("https://image.tmdb.org/t/p/w500" + poster) if poster else "",
+            "story": story, "rating": round((det.get("vote_average") or 0), 1),
+            "genre": "، ".join([g.get("name", "") for g in (det.get("genres") or []) if g.get("name")]),
+            "country": country, "language": LANGS_AR.get(lc, lc), "cast": cast, "tmdb": det.get("id"),
+            "lc": lc, "seasons": (det.get("number_of_seasons") or 0) if tvk else 0,
+            "section": ("ar" if arabic else "fo") + ("_series" if tvk else "_movie")}
+
+
+def _norm_t(t):
+    return re.sub(r"[^\w]+", "", (t or "").lower())
+
+
+def tmdb_meta(title, year, kind, tid=None):
+    """بيانات TMDb للعمل. tid = اللي ادمن أكّده بالكارت (دقيق). غير كده بنختار أحسن نتيجة بالاسم والسنة."""
     if not TMDB:
         return {}
+    kind_k = "tv" if kind == "series" else "movie"
+    if tid:
+        return tmdb_full(tid, kind_k)
     q = re.sub(r"\b(19|20)\d{2}\b", "", title or "").strip()
     q = re.sub(r"(مترجم|مدبلج|كامل|HD|4K|1080p|720p)", "", q, flags=re.I).strip()
     if not q:
         return {}
     try:
-        u = ("https://api.themoviedb.org/3/search/%s?api_key=%s&language=ar&query=%s%s"
-             % ("tv" if kind == "series" else "movie", TMDB, urllib.parse.quote(q),
-                ("&year=" + year) if year and kind != "series" else ""))
-        d = json.loads(get(u) or "{}")
-        res = (d.get("results") or [])
-        if not res:
+        best, bs = None, -1
+        for lg in ("ar", "en-US"):
+            d = _tm("/search/" + kind_k, language=lg, query=q)
+            for h in (d.get("results") or [])[:8]:
+                nm = h.get("title") or h.get("name") or ""
+                on = h.get("original_title") or h.get("original_name") or ""
+                hy = (h.get("release_date") or h.get("first_air_date") or "")[:4]
+                sc = 0
+                if _norm_t(q) in (_norm_t(nm), _norm_t(on)): sc += 5
+                elif _norm_t(q) and (_norm_t(q) in _norm_t(nm) or _norm_t(q) in _norm_t(on)): sc += 2
+                if year and hy == str(year): sc += 3
+                elif year and hy and abs(int(hy) - int(year)) <= 1: sc += 1
+                sc += min(1.0, (h.get("popularity") or 0) / 50.0)
+                if sc > bs: best, bs = h, sc
+            if best and bs >= 5:
+                break
+        if not best or bs < 2:
             return {}
-        hit = res[0]
-        tid = hit.get("id")
-        det = json.loads(get("https://api.themoviedb.org/3/%s/%s?api_key=%s&language=ar&append_to_response=credits"
-                            % ("tv" if kind == "series" else "movie", tid, TMDB)) or "{}")
-        poster = det.get("poster_path") or hit.get("poster_path") or ""
-        genres = "، ".join([g.get("name", "") for g in (det.get("genres") or [])][:3])
-        countries = "، ".join([c.get("name", "") for c in (det.get("production_countries") or [])][:2])
-        langs = "، ".join([c.get("name", "") for c in (det.get("spoken_languages") or [])][:2])
-        cast = [c.get("name", "") for c in ((det.get("credits") or {}).get("cast") or [])][:12]
-        nm = det.get("title") or det.get("name") or hit.get("title") or hit.get("name") or q
-        yr = (det.get("release_date") or det.get("first_air_date") or "")[:4] or year
-        return {"name": nm, "year": yr, "poster": ("https://image.tmdb.org/t/p/w500" + poster) if poster else "",
-                "story": det.get("overview") or "", "rating": det.get("vote_average") or 0,
-                "genre": genres, "country": countries, "language": langs, "cast": cast,
-                "tmdb": tid}
+        return tmdb_full(best.get("id"), kind_k)
     except Exception as e:
         log("   ! TMDb:", str(e)[:60])
         return {}
+
+
+def tmdb_candidates(name):
+    """كروت للتأكيد: أقرب 4 أعمال (فيلم أو مسلسل) بالاسم اللي اتكتب"""
+    out = []
+    seen = set()
+    for lg in ("ar", "en-US"):
+        d = _tm("/search/multi", language=lg, query=name)
+        for h in (d.get("results") or []):
+            if h.get("media_type") not in ("movie", "tv"):
+                continue
+            key = (h.get("media_type"), h.get("id"))
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(key)
+        if len(out) >= 4:
+            break
+    cards = []
+    for mt, tid in out[:4]:
+        m = tmdb_full(tid, mt)
+        if m:
+            m["kind"] = "series" if mt == "tv" else "movie"
+            m["story"] = (m.get("story") or "")[:400]
+            m["cast"] = (m.get("cast") or [])[:8]
+            cards.append(m)
+    return cards
 
 
 def make_title(item_id, info, meta, sec):
@@ -337,7 +446,9 @@ def make_title(item_id, info, meta, sec):
         "name": (meta.get("name") or info["title"]),
         "year": (meta.get("year") or info["year"]),
         "type": info["kind"],
-        "section": sec,
+        "section": meta.get("section") or {"am": "ar_movie", "fm": "fo_movie", "as": "ar_series", "fs": "fo_series"}.get(sec, sec),
+        "seasons": meta.get("seasons") or 0,
+        "tmdb": meta.get("tmdb") or 0,
         "poster": meta.get("poster") or "",
         "story": meta.get("story") or "",
         "rating": meta.get("rating") or 0,
@@ -450,7 +561,9 @@ def take(info, sec):
         log("   = اتبعت قبل كده:", info["title"])
         return "dup"
     item_id = "ak" + k[:10]
-    meta = tmdb_meta(info["title"], info["year"], info["kind"])
+    meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
+    if not meta:
+        log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- هيتنشر بالاسم بس")
     make_title(item_id, info, meta, sec)
     if not dispatch(item_id, best["page"], info["url"]):
         return "err"
@@ -590,18 +703,41 @@ def main():
     name_on = c.get("nameOn") is True or c.get("nameOn") == "true" or (force and MODE == "name")
     req = (c.get("nameReq") or "").strip()
 
+    if MODE == "card":
+        # الخطوة الأولى بالاسم: كروت TMDb للتأكيد في التطبيق. مفيش تحميل هنا.
+        if not req:
+            log("مفيش طلب بالاسم")
+            return 0
+        cards = tmdb_candidates(req)
+        log("كروت TMDb للتأكيد:", len(cards))
+        cfg_set(nameCards=json.dumps(cards, ensure_ascii=False), nameState=("pick" if cards else "nocard"),
+                lastNote=("اختار العمل الصح من الكروت" if cards else "مالقيتش على TMDb: %s" % req))
+        return 0
+
     if MODE == "name" or (name_on and req and (c.get("nameState") in (None, "", "queued"))):
         if not req:
             log("مفيش طلب بالاسم")
             return 0
         log("حارس بالاسم:", req)
+        global NAME_TID
+        try:
+            NAME_TID = int(c.get("nameTmdb") or 0) or None
+        except Exception:
+            NAME_TID = None
+        alts = [req]
+        if NAME_TID:
+            cm = tmdb_full(NAME_TID, "series" if str(c.get("nameKind")) == "series" else "movie")
+            for x in (cm.get("name"),):
+                if x and x not in alts:
+                    alts.append(x)
+            log("بيانات TMDb المؤكدة:", cm.get("name"), cm.get("year"))
         cfg_set(nameState="running")
         found = 0
         for sec in SEC:
             ids, _ = listing(base, sec, 1)
             for u in ids[:60]:
                 info = item_info(u)
-                if info and norm(req) in norm(info["title"]):
+                if info and any(norm(a) in norm(info["title"]) for a in alts if norm(a)):
                     r = take(info, sec)
                     found += 1
                     if r in ("new", "dup"):

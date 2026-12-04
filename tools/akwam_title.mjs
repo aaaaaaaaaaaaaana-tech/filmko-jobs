@@ -31,11 +31,16 @@ const plain = {
   language: w.language || '',
   cast: Array.isArray(w.cast) ? w.cast.slice(0, 12) : [],
   quality: w.quality || '1080p',
-  published: false,
+  seasons: Number(w.seasons || 0),
+  qrOff: false,
+  dlOff: false,
+  tmdb: Number(w.tmdb || 0),
   createdAt: Date.now(),
   src: 'akwam',
   qn: Number(w.qn || 0),
 };
 const sealed = sealEnc(process.env.SEAL_KEY, w.id, plain);
-await fs.patchDoc(path, { _c: sv(sealed) }, ['_c']);
+// createdAt and published must also be PLAIN fields: the app orders the list by plain createdAt and a sealed-only doc never shows up.
+// `published` is deliberately not inside the sealed blob, so the plain value (flipped by publish) is the only one.
+await fs.patchDoc(path, { _c: sv(sealed), createdAt: iv(plain.createdAt), published: { booleanValue: false } }, ['_c', 'createdAt', 'published']);
 console.log('created', path);
