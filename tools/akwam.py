@@ -608,7 +608,7 @@ def make_title(item_id, info, meta, sec):
     body = {
         "id": item_id,
         # الاسم دايماً من المصدر (أكوام). TMDb بيملّي البيانات بس، وعمره ما بيغيّر الاسم
-        "name": info["title"],
+        "name": ((meta.get("name") or info["title"]) if info["kind"] == "series" else info["title"]),
         "year": (meta.get("year") or info["year"]),
         "type": info["kind"],
         "section": meta.get("section") or {"am": "ar_movie", "fm": "fo_movie", "as": "ar_series", "fs": "fo_series"}.get(sec, sec),
@@ -735,7 +735,7 @@ def series_episodes(url):
                 n = int(mm.group(1))
         if not n:
             continue
-        found.setdefault(n, {"season": season, "number": n, "name": "الحلقة %d" % n, "url": u})
+        found.setdefault(n, {"season": season, "number": n, "name": "", "url": u})
     return [found[k] for k in sorted(found)]
 
 
@@ -779,11 +779,17 @@ def take_series(info, sec):
     if not eps:
         log("   ! مفيش حلقات مقروءة من صفحة المسلسل:", info["title"])
         return "none"
-    meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
-    if not meta:
-        log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- المسلسل هيتنشر بالاسم بس، بدون بوستر/وصف/تقييم/كاست")
-        applog("nodata-ak" + cat_key(info["title"], info["year"], info["kind"])[:10], "نُشر بدون بيانات TMDb - %s" % info["title"])
+    meta = {}
+    for _try in range(4):
+        meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
+        if meta and meta.get("tmdb") and meta.get("poster") and meta.get("name"):
+            break
+        time.sleep(6)
     item_id, how = find_series_doc(info, meta)
+    if not item_id and not (meta and meta.get("tmdb") and meta.get("poster") and meta.get("name")):
+        log("   ! TMDb ناقص لـ", info["title"], "- المسلسل مش هيتنشر لحد ما بياناته تكمل (بوستر+اسم+سنة+نوع)، هنحاول في التشغيلة الجاية")
+        applog("wait-tmdb-ak" + cat_key(info["title"], info["year"], info["kind"])[:10], "مسلسل مستني بيانات TMDb كاملة قبل النشر - %s" % info["title"])
+        return "none"
     k = cat_key(info["title"], info["year"], info["kind"])
     if item_id:
         log("   = مسلسل موجود (%s): %s" % (how, item_id))
@@ -818,7 +824,7 @@ def take_series(info, sec):
         if not fs_claim(ep_id):
             continue
         body = json.dumps({"titleId": item_id, "season": e["season"], "number": e["number"],
-                           "name": e["name"], "quality": "1080p"})
+                           "name": "", "quality": "1080p"})
         if not DRY:
             r = subprocess.run(["node", "tools/episode_doc.mjs"], input=body, text=True,
                                capture_output=True, env=dict(os.environ))
@@ -1053,6 +1059,37 @@ def main():
             retry_tmdb()      # عناوين ناقصة بيانات TMDb: محاولة تلقائية في كل تشغيلة، من أي حارس
         except Exception as e:
             log("! إعادة TMDb:", str(e)[:80])
+
+    if MODE == "repair":
+        # ONLY_URL = "<titleId>|<TMDb search name>|<year or empty>" : يصلّح مستند مسلسل اتنشر ناقص (TMDb كامل + قسم من TMDb + اسم كامل + حلقات من غير اسم مكرر)
+        rid, rq, ry = (os.environ.get("ONLY_URL", "||").split("|") + ["", "", ""])[:3]
+        meta = {}
+        for _try in range(5):
+            meta = tmdb_meta(rq, ry, "series")
+            if meta and meta.get("tmdb") and meta.get("poster") and meta.get("name"):
+                break
+            time.sleep(6)
+        if not (meta and meta.get("tmdb") and meta.get("poster") and meta.get("name")):
+            log("REPAIR فشل: TMDb ناقص لـ", rq)
+            return 1
+        ensure_actors(meta)
+        patch = {k: meta.get(k) for k in ("name", "year", "poster", "story", "rating", "genre", "country", "language", "cast", "castIds", "seasons", "tmdb", "section")}
+        patch["tmdbName"] = meta.get("name")
+        patch["type"] = "series"
+        r = subprocess.run(["node", "tools/title_fix.mjs", rid, json.dumps(patch, ensure_ascii=False)], capture_output=True, text=True, timeout=120)
+        log("REPAIR title:", (r.stdout or r.stderr or "").strip()[:200])
+        r = subprocess.run(["node", "tools/ep_fix.mjs", rid, json.dumps({"name": ""})], capture_output=True, text=True, timeout=120)
+        log("REPAIR proof:\n" + (r.stdout or r.stderr or "").strip()[:3000])
+        for doc_id, f in (fs_query("catalog") or []):
+            if "ak" + doc_id[:10] == rid:
+                fs_set("catalog/" + doc_id, {"noTmdb": False, "tmdb": int(meta.get("tmdb") or 0)})
+        applog("repair-" + rid, "اتصلّح مستند المسلسل (بوستر/قسم/اسم/حلقات) - %s" % meta.get("name"))
+        return 0
+
+    if MODE == "show":
+        r = subprocess.run(["node", "tools/ep_fix.mjs", os.environ.get("ONLY_URL", ""), "{}"], capture_output=True, text=True, timeout=120)
+        log("SHOW:\n" + (r.stdout or r.stderr or "").strip()[:3000])
+        return 0
 
     if MODE == "tmdbfix":
         rows = [x for x in (fs_query("catalog") or []) if str(x[1].get("noTmdb")).lower() == "true"]

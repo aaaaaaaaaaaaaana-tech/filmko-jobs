@@ -28,7 +28,7 @@ if (cur) { console.log('exists ' + epId); process.exit(0); }
 
 const plain = {
   season, number,
-  name: String(w.name || `الحلقة ${number}`),
+  name: String(w.name || ''),   // التطبيق بيكتب "الحلقة N" لوحده؛ الاسم فاضي = من غير تكرار
   thumb: String(w.thumb || ''),
   quality: String(w.quality || '1080p'),
   createdAt: Date.now(),
