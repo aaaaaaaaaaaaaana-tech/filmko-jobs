@@ -751,7 +751,7 @@ def take_series(info, sec):
     if sident and not DRY:
         fs_set(srckey_path(ssrc, sident), {"src": ssrc, "ident": sident, "titleId": item_id,
                                             "name": info["title"], "at": int(time.time() * 1000)}, merge=False)
-    n_new = 0
+    n_new, have = 0, 0
     if os.environ.get("EP_LIMIT"):
         eps = eps[:int(os.environ["EP_LIMIT"])]    # تجربة: أول N حلقات بس
     for e in eps:
@@ -760,7 +760,12 @@ def take_series(info, sec):
         doc = "titles/%s/episodes/%s" % (item_id, sk)
         es, eident = src_key(e["url"])
         epath = srckey_path(es, "ep" + (eident or hashlib.sha1(e["url"].encode()).hexdigest()[:8]))
-        if fs_get_fields(epath).get("epId") or fs_get_fields(doc).get("createdAt") and dispatched_before(ep_id):
+        edoc = fs_get_fields(doc)
+        if any(str(k).startswith("play") for k in edoc):
+            have += 1
+            continue    # الحلقة منشورة فعلاً (لينك تشغيل موجود): مفيش إعادة تنزيل
+        if fs_get_fields(epath).get("epId") or (edoc.get("createdAt") and dispatched_before(ep_id)):
+            have += 1
             continue
         einfo = item_info(e["url"])
         best, size = pick_best(einfo) if einfo else (None, 0)
@@ -787,7 +792,7 @@ def take_series(info, sec):
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
                             "src": sec, "page": info["url"], "eps": len(eps), "tmdb": int(meta.get("tmdb") or 0) if meta else 0,
                             "at": int(time.time() * 1000), "state": "queued"}, merge=False)
-    log("   + مسلسل:", info["title"], "—", len(eps), "حلقة، جديد:", n_new)
+    log("   + مسلسل:", info["title"], "— على المصدر", len(eps), "حلقة، موجودة عندنا", have, "، ناقصة وهتتنزل", n_new)
     return "new" if n_new else "dup"
 
 
