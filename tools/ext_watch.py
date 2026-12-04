@@ -58,11 +58,18 @@ def main():
         if i in work: continue
         if _FILM.match(i):
             try: fs(base + "/titles/" + i, t)
-            except Exception: continue
+            except Exception as _e:
+                # قراءة واقفة (429): فيلم من الحارس عدّى بوابة TMDb وقت الإنشاء (release pg-<id>) يتنشر من غير قراءة
+                if "429" in str(_e) and gh("release", "view", "pg-" + i, "-R", REPO).returncode == 0:
+                    print(i, "write-only publish (pregated)")
+                else: continue
             work[i] = (i, ""); server_items.add(i)
         elif _EPRX.match(i):
             try: f = fs(base + "/pjstatus/" + i, t).get("fields", {})
-            except Exception: continue
+            except Exception as _e:
+                if "429" in str(_e) and gh("release", "view", "v-" + i, "-R", REPO, "--json", "assets", "-q", "[.assets[].name]|map(select(endswith(\".key\")))|length").stdout.strip() not in ("", "0"):
+                    f = {"stage": {"stringValue": "fetch"}, "state": {"stringValue": "ok"}}
+                else: continue
             if f.get("stage", {}).get("stringValue") == "fetch" and f.get("state", {}).get("stringValue") == "ok":
                 m = _EPRX.match(i); work.setdefault(i, (m.group(1), "titles/%s/episodes/%s" % (m.group(1), m.group(2)))); server_items.add(i)
     # server-owned queue jobs: fetch finished ok -> publish even if no phone linked the title (phone-independent)

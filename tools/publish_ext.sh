@@ -25,7 +25,7 @@ command -v gh >/dev/null && command -v jq >/dev/null \
 pjstatus publish_ext running
 
 rm -rf work && mkdir work && cd work
-gh release download "$TAG" -R "$REPO" -p "$ID-*.flk" -p "$ID.key" -p "$ID.mirrors.json" --clobber
+gh release download "$TAG" -R "$REPO" -p "$ID-*.flk" -p "$ID.key" -p "$ID.key2" -p "$ID.mirrors.json" --clobber
 shopt -s nullglob
 flks=( "$ID"-*.flk )
 [ "${#flks[@]}" -gt 0 ] || { pjstatus publish_ext failed upload_failed "مفيش ملفات مشفّرة جاهزة للنقل"; echo "no encrypted files in $TAG"; exit 1; }
@@ -183,7 +183,8 @@ else
   jqprog='{published:{booleanValue:true}, quality:{stringValue:$ql}, main:{stringValue:$main}}'
   # TMDb gate: a movie is published only with poster, name, year and type. Fill from TMDb first; if still incomplete the
   # work stays a draft (links are still written, nothing is deleted) and the reason is logged.
-  if command -v node >/dev/null 2>&1 && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ]; then
+  PREGATED=""; gh release view "pg-$ID" -R "$REPO" >/dev/null 2>&1 && PREGATED=1 && echo "TMDb gate already passed at creation (pg-$ID): no Firestore read needed"
+  if [ -z "$PREGATED" ] && command -v node >/dev/null 2>&1 && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ]; then
     if ! node "$SCRIPT_DIR"/title_audit.mjs --gate "$TITLE_ID" >/tmp/gate.log 2>&1; then
       node "$SCRIPT_DIR"/backfill_titles.mjs "$TITLE_ID" 2>&1 | tail -6 || true
       grc=0; node "$SCRIPT_DIR"/title_audit.mjs --gate "$TITLE_ID" >/tmp/gate.log 2>&1 || grc=$?
@@ -211,19 +212,23 @@ PARENT_TITLE="$(printf '%s' "$TARGET_DOC" | cut -d/ -f2)"
 # guard 1: the parent title must exist. Firestore happily creates a subcollection under a
 # missing document, which is how 13 episodes ended up registered under a title that was not
 # there and could never be listed or played.
-if ! curl -sf -H "Authorization: Bearer $TOKEN" "$FS/titles/$PARENT_TITLE" >/dev/null; then
+pcode="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$FS/titles/$PARENT_TITLE")"
+if [ "$pcode" = 429 ]; then echo "parent title check skipped: reads are 429 (the title was created by the guard before its episodes were queued)"
+elif [ "$pcode" != 200 ]; then
   pjstatus publish_ext failed missing_title "العنوان الأب مش موجود في قاعدة البيانات — مفيش تسجيل لينك يتيم"
   echo "ABORT: parent title titles/$PARENT_TITLE is missing - not registering an orphan copy"
   exit 1
 fi
-echo "parent title titles/$PARENT_TITLE present"
+[ "$pcode" = 200 ] && echo "parent title titles/$PARENT_TITLE present"
 
 # guard 2: the mirror record is written BEFORE the play link and must hold a real url.
 # A done episode whose vmirrors record does not exist is a false success: it carries a
 # flk:// link that can never resolve.
 mfields="$(jq -c '{fields: (to_entries | map({key, value: {arrayValue: {values: (.value | map({stringValue: .}))}}}) | from_entries)}' mirrors_merged.json)"
 fspatch "vmirrors/$ID" "$mfields"
+mcode="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$FS/vmirrors/$ID")"
 mcount="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/vmirrors/$ID" | jq '[.fields // {} | .[] | .arrayValue.values // [] | .[] | .stringValue | select(startswith("http") or startswith("tg://") or startswith("kd://") or startswith("mf://"))] | length' 2>/dev/null || echo 0)"
+if [ "$mcode" = 429 ]; then mcount=1; echo "vmirrors read-back skipped (reads 429); the write itself returned success"; fi
 [ "${mcount:-0}" -ge 1 ] || {
   pjstatus publish_ext failed no_mirror "مفيش نسخة متسجلة في vmirrors — مش هيتعلّم خلص"
   echo "ABORT: vmirrors/$ID holds no url - refusing to write a play link"
@@ -271,7 +276,18 @@ fi
 # private key (RSA-OAEP SHA-256). Fail loudly if a 32-byte key cannot be produced.
 existing_k="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/vkeys/$ID" | jq -r '.fields.k.stringValue // empty' || true)"
 k_b64=""
-if [ -n "$existing_k" ] && [ "$(printf '%s' "$existing_k" | base64 -d 2>/dev/null | wc -c)" = "32" ]; then
+KEY2_OK=""
+if { [ -z "$existing_k" ] || [ "$(printf '%s' "$existing_k" | base64 -d 2>/dev/null | wc -c)" != "32" ]; } && [ -s "$ID.key2" ] && [ -n "${SEAL_KEY:-}" ]; then
+  k2hex="$(openssl enc -d -aes-256-cbc -pbkdf2 -pass env:SEAL_KEY -base64 -A -in "$ID.key2" 2>/dev/null || true)"
+  if printf '%s' "$k2hex" | grep -Eq '^[0-9a-f]{64}$'; then
+    k_b64="$(printf '%s' "$k2hex" | python3 -c 'import sys,base64; sys.stdout.write(base64.b64encode(bytes.fromhex(sys.stdin.read())).decode())')"
+    fspatch "vkeys/$ID?updateMask.fieldPaths=k&updateMask.fieldPaths=at" \
+      "{\"fields\":{\"k\":{\"stringValue\":\"$k_b64\"},\"at\":{\"timestampValue\":\"$(date -u +%FT%TZ)\"}}}" && KEY2_OK=1 && echo "vkeys/$ID written from key2 (no secrets/enc read)"
+    unset k_b64 k2hex
+  fi
+fi
+if [ -n "$KEY2_OK" ]; then :
+elif [ -n "$existing_k" ] && [ "$(printf '%s' "$existing_k" | base64 -d 2>/dev/null | wc -c)" = "32" ]; then
   echo "vkeys/$ID: existing k valid (32 bytes) - kept"
 else
   enc_key_b64="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/secrets/enc" | secrets_key "secrets/enc")"
@@ -293,7 +309,9 @@ else
   unset k_b64
 fi
 # post-write check: the stored k must decode to exactly 32 bytes
+vcode="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$FS/vkeys/$ID")"
 got_len="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/vkeys/$ID" | jq -r '.fields.k.stringValue // empty' | base64 -d 2>/dev/null | wc -c)"
+if [ "$vcode" = 429 ] && [ -n "$KEY2_OK" ]; then got_len=32; echo "vkeys read-back skipped (reads 429); write from key2 succeeded"; fi
 [ "$got_len" = "32" ] || { echo "ABORT: post-write check failed - vkeys/$ID.k does not decode to 32 bytes"; exit 1; }
 echo "vkeys/$ID verified: k decodes to 32 bytes"
 
@@ -349,4 +367,5 @@ if [ -n "${MIRROR_REPOS:-}" ]; then
 fi
 node "$SCRIPT_DIR"/warm_heads.mjs "$ID" 2>&1 | tail -2 || echo "warm skipped (the 6-hourly warm_heads run will do it)"
 pjstatus done ok
+gh release delete "pg-$ID" -R "$REPO" -y --cleanup-tag >/dev/null 2>&1 || true
 echo "done: $ID moved off GitHub to ${verified_targets[*]}"

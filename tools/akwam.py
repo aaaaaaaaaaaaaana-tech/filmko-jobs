@@ -109,6 +109,7 @@ def head_ok(url, referer=None):
 
 
 # ---------------------------------------------------------------- Firestore (REST)
+RO = [False]          # قراءات Firestore واقفة (429): نشتغل كتابة بس
 LAST_FS_CODE = [0]    # كود آخر طلب فشل (404 = مش موجود فعلاً، غير كده = خطأ مؤقت)
 
 
@@ -128,6 +129,8 @@ def fs(path, method="GET", body=None):
             return json.loads(f.read().decode() or "{}")
     except urllib.error.HTTPError as e:
         LAST_FS_CODE[0] = e.code
+        if e.code == 429 and method == "GET":
+            RO[0] = True
         if e.code == 404:
             return None
         log("  ! fs", method, path[:60], e.code)
@@ -184,6 +187,35 @@ def fs_claim(key):
         return True
 
 
+def fs_create(coll, key, m):
+    """إنشاء ذرّي لو مش موجود (409 = موجود). كتابة بس، من غير قراءة."""
+    if DRY or not (PROJ and TOK):
+        return True
+    url = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/%s?documentId=%s" % (PROJ, coll, key)
+    r = urllib.request.Request(url, data=json.dumps({"fields": {k: fsv(v) for k, v in m.items()}}).encode(), method="POST",
+                               headers={"Authorization": "Bearer " + TOK, "Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(r, timeout=30).read()
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code == 409:
+            return False
+        log("  ! create", coll, e.code)
+        return None
+    except Exception as e:
+        log("  ! create", coll, e)
+        return None
+
+
+def pregate(item_id):
+    """علامة على GitHub: العمل ده عدّى بوابة TMDb كاملة وقت الإنشاء (النشر من غير قراءة بيعتمد عليها)."""
+    try:
+        subprocess.run(["gh", "release", "create", "pg-" + item_id, "-R", REPO, "-t", "pg-" + item_id, "-n", "tmdb gate passed at creation", "--prerelease"],
+                       capture_output=True, text=True, timeout=60)
+    except Exception as e:
+        log("  ! pregate", str(e)[:50])
+
+
 def fs_unclaim(key):
     try:
         fs("claims/" + key, "DELETE")
@@ -225,8 +257,13 @@ def cfg():
             if c:
                 return c
         if LAST_FS_CODE[0] != 404:
-            log("تحذير: قراءة config/akwam فشلت (خطأ مؤقت) — مش هكتب فوقه، شغال بالقيم الافتراضية في الذاكرة بس")
-            return dict(DEFAULTS)
+            log("تحذير: قراءة config/akwam فشلت (خطأ مؤقت) — مش هكتب فوقه، شغال بآخر إعدادات معروفة (cfg_lastgood.json)")
+            d = dict(DEFAULTS)
+            try:
+                d.update(json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cfg_lastgood.json"))))
+            except Exception:
+                pass
+            return d
     local = os.environ.get("AKWAM_CFG_JSON") or ""
     if local:
         try:
@@ -703,6 +740,8 @@ def fs_query(coll, limit=200):
             out.append((doc_id, fields))
         return out
     except Exception as e:
+        if "429" in str(e):
+            RO[0] = True
         log("  ! query", coll, str(e)[:60])
         return []
 
@@ -939,24 +978,34 @@ def take_series(info, sec):
 def take(info, sec):
     """عمل واحد: كتالوج → أعلى جودة → تأكيد الملف → إرسال للمهام"""
     if info.get("kind") == "series":
+        if RO[0]:
+            log("   = مسلسل:", info.get("title"), "— مؤجل لحد ما القراءة ترجع (الترتيب والاكتمال محتاجين قراءة)")
+            return "none"
         return take_series(info, sec)
     # 1) مفتاح المصدر الأول: نفس العمل من نفس المصدر = نفس المستند، مهما اتغيّر اسمه
     src, ident = src_key(info.get("url", ""))
     spath = srckey_path(src, ident) if ident else ""
-    if spath:
+    if spath and not RO[0]:
         prev = fs_get_fields(spath)
         if prev.get("titleId"):
             log("   = نفس عمل المصدر (%s #%s) — موجود، تحديث مش إنشاء" % (src, ident))
             return "dup"
     # 2) مفتاح الاسم/السنة كخط دفاع تاني
     k = cat_key(info["title"], info["year"], info["kind"])
-    if fs_get_fields("catalog/" + k):
+    if RO[0]:
+        # قراءة واقفة: المنع من التكرار بالإنشاء الذرّي (409 = اتاخد قبل كده)
+        if fs_create("catalog", k, {"title": info["title"], "year": info["year"], "kind": info["kind"], "src": sec, "state": "claiming", "at": int(time.time() * 1000)}) is False:
+            log("   = مكرر (كتابة بس):", info["title"], info["year"])
+            return "dup"
+    elif fs_get_fields("catalog/" + k):
         log("   = مكرر:", info["title"], info["year"], "— اتاخد قبل كده")
         if spath and ident:
             fs_set(spath, {"src": src, "ident": ident, "at": int(time.time() * 1000)})
         return "dup"
     if not info["dls"]:
         log("   ! مفيش صفحات تحميل:", info["title"])
+        if RO[0]:
+            fs_del("catalog/" + k)
         return "none"
     # أعلى جودة = أكبر ملف حقيقي بيفتح. الحجم هو الإشارة الأصدق (بعض السيرفرات بتحط الجودة
     # في الاسم وبعضها لأ)، وترتيب الجودة بيكسر التعادل.
@@ -972,6 +1021,8 @@ def take(info, sec):
         time.sleep(1)
     if not best:
         log("   ! اللينك مش شغال:", info["title"])
+        if RO[0]:
+            fs_del("catalog/" + k)
         return "dead"
     if dispatched_before("ak" + k[:10]):
         log("   = اتبعت قبل كده:", info["title"])
@@ -981,13 +1032,22 @@ def take(info, sec):
         log("   = حارس تاني أخد نفس العمل في نفس اللحظة:", info["title"])
         return "dup"
     meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
+    if RO[0] and not (meta and meta.get("tmdb") and meta.get("poster") and meta.get("name") and (meta.get("year") or info.get("year"))):
+        log("   ! بوابة TMDb: بيانات ناقصة لـ", info["title"], "— مش هيتاخد دلوقتي (هيتجرّب في دورة تانية)")
+        fs_del("catalog/" + k)
+        fs_unclaim(k)
+        return "none"
     if not meta:
         log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- هيتنشر بالاسم بس")
         applog("nodata-" + item_id, "نُشر بدون بيانات TMDb - %s" % info["title"])
     make_title(item_id, info, meta, sec)
     if not dispatch(item_id, best["page"], info["url"]):
         fs_unclaim(k)
+        if RO[0]:
+            fs_del("catalog/" + k)
         return "err"
+    if RO[0]:
+        pregate(item_id)
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
                             "src": sec, "link": link, "page": best["page"], "size": size, "noTmdb": not meta,
                             "at": int(time.time() * 1000), "state": "queued"})
@@ -1108,8 +1168,11 @@ def preflight(c):
     if not (PROJ and TOK):
         st["db"] = "no token"
     else:
-        fs_set("config/akwam", {"beat": int(time.time() * 1000)})
+        _w = fs_set("config/akwam", {"beat": int(time.time() * 1000)})
         st["db"] = "ok" if fs_get_fields("config/akwam").get("beat") else "read-back failed"
+        if st["db"] != "ok" and RO[0] and _w:
+            st["db"] = "ok"
+            st["mode"] = "write-only (reads 429)"
     if GH and REPO:
         try:
             r = urllib.request.Request("https://api.github.com/repos/" + REPO,

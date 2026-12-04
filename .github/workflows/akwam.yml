@@ -26,7 +26,7 @@ on:
   schedule:
     - cron: "17 */2 * * *"   # كل ساعتين، على الدقيقة 17
 permissions:
-  contents: read
+  contents: write
   actions: write
 concurrency:
   group: akwam-${{ inputs.mode || 'auto' }}
