@@ -483,8 +483,8 @@ async function triggerBackup(env, t) {
 // لو النسخ وقفت (سر ناقص، حساب مقفول، جدولة متوقفة) بيبان في /status بدل ما يفضل صامت.
 async function backupFresh(env) {
   const repo = backupRepo(env);
-  const c = await env.STATE.get("backup_fresh");
-  if (c) { try { const j = JSON.parse(c); if (Date.now() - j.at < 600000) return j; } catch (e) {} }
+  const c = await env.STATE.get("backup_fresh2");
+  if (c) { try { const j = JSON.parse(c); if (Date.now() - j.at < (j.ok ? 600000 : 60000)) return j; } catch (e) {} }
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
   const o = { at: Date.now(), repo, ok: false };
   try {
@@ -502,7 +502,7 @@ async function backupFresh(env) {
       if (o.ok === false && !o.err) o.err = t ? "قديمة أكتر من 26 ساعة" : "مفيش وقت في status.json";
     }
   } catch (e) { o.err = String((e && e.message) || e).slice(0, 200); }
-  try { await env.STATE.put("backup_fresh", JSON.stringify(o)); } catch (e) {}
+  try { await env.STATE.put("backup_fresh2", JSON.stringify(o)); } catch (e) {}
   return o;
 }
 
