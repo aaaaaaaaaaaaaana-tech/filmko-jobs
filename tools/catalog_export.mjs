@@ -10,7 +10,7 @@ if (process.env.EVENT === 'schedule') { const p0 = await prevEarly(); if (p0 && 
 const { token, project } = await fsToken(process.env.FIREBASE_SA);
 const fb = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
 const H = { Authorization: 'Bearer ' + token };
-async function get(path) { for (let i = 0; i < 4; i++) { const r = await fetch(`${fb}/${path}`, { headers: H }); if (r.status === 404) return null; if (r.ok) return r.json(); if (r.status === 429) { await new Promise((s) => setTimeout(s, 2000 * (i + 1))); continue; } throw new Error(`get ${path} ${r.status}`); } throw new Error(`get ${path} 429`); }
+async function get(path) { for (let i = 0; i < 7; i++) { const r = await fetch(`${fb}/${path}`, { headers: H }); if (r.status === 404) return null; if (r.ok) return r.json(); if (r.status === 429) { await new Promise((s) => setTimeout(s, 2000 * (i + 1))); continue; } throw new Error(`get ${path} ${r.status}`); } throw new Error(`get ${path} 429`); }
 async function list(path) { const out = []; let pt = ''; do { let r; for (let i = 0; i < 5; i++) { r = await fetch(`${fb}/${path}?pageSize=300${pt ? '&pageToken=' + pt : ''}`, { headers: H }); if (r.status !== 429) break; await new Promise((s) => setTimeout(s, 3000 * (i + 1))); } if (!r.ok) throw new Error(`list ${path} ${r.status}`); const j = await r.json(); out.push(...(j.documents || [])); pt = j.nextPageToken || ''; } while (pt); return out; }
 function val(v) {
   if ('stringValue' in v) return v.stringValue; if ('integerValue' in v) return Number(v.integerValue); if ('doubleValue' in v) return v.doubleValue;
@@ -25,7 +25,12 @@ function workIds(id, plain) {
 }
 async function prev(name) { try { const r = await fetch(BASE + name, { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) return await r.json(); } catch {} return null; }
 function put(name, o) { const p = 'work/cat/' + name; fs.mkdirSync(p.slice(0, p.lastIndexOf('/')), { recursive: true }); fs.writeFileSync(p, JSON.stringify(o)); }
-async function keysFor(ids) { for (const w of ids) { const [vm, vk] = await Promise.all([get('vmirrors/' + w), get('vkeys/' + w)]); put(`k/${w}.json`, { vm: vm ? obj(vm.fields) : null, vk: vk ? obj(vk.fields) : null }); } }
+let failed = 0;
+// keys are immutable once published: a work already on Hosting with mirrors+key is not read again (saves quota, lets partial runs accumulate)
+async function keysFor(ids) { for (const w of ids) {
+  const old = await prev(`k/${w}.json`); if (old && old.vm && old.vk) continue;
+  try { const vm = await get('vmirrors/' + w); const vk = await get('vkeys/' + w); put(`k/${w}.json`, { vm: vm ? obj(vm.fields) : (old && old.vm) || null, vk: vk ? obj(vk.fields) : (old && old.vk) || null }); }
+  catch (e) { failed++; console.log('keys skipped', w, String(e.message || e).slice(0, 60)); } } }
 let n = 0;
 if (mode === 'full') {
   const docs = (await list('titles')).filter((d) => d.fields?.published?.booleanValue === true);
@@ -38,7 +43,7 @@ if (mode === 'full') {
     await keysFor([...ids]); n += ids.size;
   }
   titles.sort((a, b) => (b.d.createdAt || 0) - (a.d.createdAt || 0));
-  put('index.json', { v: 1, at: Date.now(), fullAt: Date.now(), titles });
+  put('index.json', { v: 1, at: Date.now(), fullAt: failed ? 0 : Date.now(), titles });
 } else {
   const d = await get('titles/' + ONE); if (!d) { console.log('no title doc', ONE); process.exit(0); }
   const plain = obj(d.fields), ids = new Set([...WIDS, ...workIds(ONE, plain)]);
