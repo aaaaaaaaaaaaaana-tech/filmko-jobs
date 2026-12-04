@@ -324,18 +324,18 @@ echo "Firestore updated: $TARGET_DOC vkeys/$ID vmirrors/$ID"
 # same way MIN_COPIES gates the Firestore write.
 gh release view moved -R "$REPO" >/dev/null 2>&1 || gh release create moved -R "$REPO" -t moved -n "ids moved to external storage" --prerelease >/dev/null 2>&1 || true
 rm -f moved.txt moved_back.txt
-for i in 1 2 3; do
+for i in 1 2 3 4 5 6; do
   gh release download moved -R "$REPO" -p moved.txt -O moved.txt --clobber >/dev/null 2>&1 && break
-  sleep 3
+  sleep $((3 + i * 10))
 done
 # a registry that has never been written has no moved.txt asset: that is the normal first run, not a
 # read failure (the old code treated it as one and silently recorded nothing at all)
 [ -f moved.txt ] || { : > moved.txt; echo "moved.txt: registry has no asset yet - starting a new one"; }
 grep -qxF "$ID" moved.txt 2>/dev/null || echo "$ID" >> moved.txt
 moved_ok=0
-for i in 1 2 3; do
+for i in 1 2 3 4 5 6; do
   gh release upload moved moved.txt -R "$REPO" --clobber >/dev/null 2>&1
-  gh release download moved -R "$REPO" -p moved.txt -O moved_back.txt --clobber >/dev/null 2>&1 || { rm -f moved_back.txt; sleep 3; continue; }
+  gh release download moved -R "$REPO" -p moved.txt -O moved_back.txt --clobber >/dev/null 2>&1 || { rm -f moved_back.txt; sleep $((3 + i * 10)); continue; }
   missing=0
   while IFS= read -r line; do
     [ -n "$line" ] && ! grep -qxF "$line" moved_back.txt && missing=1
