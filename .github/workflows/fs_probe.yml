@@ -1,0 +1,26 @@
+name: fs_probe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: |
+          cat > /tmp/p.mjs <<'JS'
+          import {fsToken} from './tools/fs.mjs';
+          const {token,project}=await fsToken(process.env.FIREBASE_SA);
+          const b=`https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/`;
+          const H={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+          const out=[];
+          for(let i=0;i<4;i++){out.push((await fetch(b+'config/akwam',{headers:H})).status)}
+          console.log('reads',out.join(','));
+          const w=await fetch(b+'probe_tmp/p1?updateMask.fieldPaths=t',{method:'PATCH',headers:H,body:JSON.stringify({fields:{t:{integerValue:'1'}}})});
+          console.log('write',w.status);
+          console.log('delete',(await fetch(b+'probe_tmp/p1',{method:'DELETE',headers:H})).status);
+          JS
+          cp /tmp/p.mjs tools/_p.mjs && sed -i 's#./tools/fs.mjs#./fs.mjs#' tools/_p.mjs && node tools/_p.mjs
