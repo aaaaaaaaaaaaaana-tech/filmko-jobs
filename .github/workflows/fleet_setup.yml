@@ -1,0 +1,30 @@
+name: fleet setup
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  s:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: create the slice worker repo on the second account (existing account, its own token) and register it in the fleet
+        env:
+          A: ${{ secrets.GH_PAT }}
+          B: ${{ secrets.GH_RD1 }}
+          C: ${{ secrets.GH_RD2 }}
+        run: |
+          set -u
+          for t in "$A" "$B" "$C"; do echo "::add-mask::$t"; done
+          OWN=adelelhanafe51-design; REPO=$OWN/filmko-slices
+          lb="$(GH_TOKEN="$B" gh api user -q .login)"; [ "$lb" = "$OWN" ] || { echo "B is not $OWN"; exit 1; }
+          if GH_TOKEN="$B" gh api "repos/$REPO" -q .full_name >/dev/null 2>&1; then echo "repo exists"; else
+            GH_TOKEN="$B" gh repo create "$REPO" --public --description "slice worker" && echo "repo created" || { echo "create failed"; exit 1; }
+          fi
+          b64="$(base64 -w0 tools/fleet_encode_seg.yml)"
+          sha="$(GH_TOKEN="$B" gh api "repos/$REPO/contents/.github/workflows/encode_seg.yml" -q .sha 2>/dev/null || true)"
+          args=(-f message="slice worker" -f content="$b64"); [ -n "$sha" ] && args+=(-f sha="$sha")
+          GH_TOKEN="$B" gh api -X PUT "repos/$REPO/contents/.github/workflows/encode_seg.yml" "${args[@]}" -q .commit.sha | cut -c1-8 | sed 's/^/workflow pushed: /'
+          printf '%s' "$A" | GH_TOKEN="$B" gh secret set HOME_TOKEN -R "$REPO" && echo "HOME_TOKEN set"
+          GH_TOKEN="$B" gh api "repos/$REPO/actions/workflows" -q '.workflows[]|.name+" "+.state'
+          printf 'mostafaahmed-gif/filmko-slices|%s\n%s|%s\n' "$C" "$REPO" "$B" > /tmp/fleet.txt
+          GH_TOKEN="$A" gh secret set GH_FLEET -R "$GITHUB_REPOSITORY" < /tmp/fleet.txt && echo "GH_FLEET set (2 accounts)"; rm -f /tmp/fleet.txt
