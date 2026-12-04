@@ -314,6 +314,8 @@ jobs:
               fi
               for fi_ in "${!FLEET_R[@]}"; do
                 [ "$SKIP_DISP" = 1 ] && break
+                # keep a part release from an earlier attempt: finished slices (done-N.txt) are never redone
+                if ghx "$fi_" release view "$TAGP" -R "${FLEET_R[$fi_]}" >/dev/null 2>&1; then LIVE+=("$fi_"); echo "fleet: account #$fi_ keeps its part release (finished slices are reused)"; continue; fi
                 ghx "$fi_" release delete "$TAGP" -R "${FLEET_R[$fi_]}" --cleanup-tag -y >/dev/null 2>&1 || true
                 if ghx "$fi_" release create "$TAGP" -R "${FLEET_R[$fi_]}" -t "$TAGP" -n "temporary: parallel slices (auto-deleted)" >/dev/null 2>&1; then LIVE+=("$fi_"); else echo "fleet: account #$fi_ could not open a slice release, skipped"; fi
               done
@@ -356,7 +358,7 @@ jobs:
               seg_try=(); seg_dt=(); for ((si=0; si<NSEG; si++)); do seg_try[$si]=0; seg_dt[$si]=0; done
               disp=0
               if [ "$SKIP_DISP" = 1 ]; then disp=$NSEG; echo "resume: skipping slice dispatch, all slices already done"
-              else for ((si=0; si<NSEG; si++)); do if disp_slice "$si"; then disp=$((disp+1)); seg_dt[$si]=$(date +%s); else echo "slice $si dispatch failed everywhere"; fi; done; fi
+              else HAVE0="$(assets_all)"; for ((si=0; si<NSEG; si++)); do if printf '%s\n' "$HAVE0" | grep -qx "done-$si.txt"; then echo "  slice $si already finished, not re-dispatched"; disp=$((disp+1)); seg_dt[$si]=$(date +%s); elif disp_slice "$si"; then disp=$((disp+1)); seg_dt[$si]=$(date +%s); else echo "slice $si dispatch failed everywhere"; fi; done; fi
               segok=0
               seg_dispatch() { VIRT=(); disp_slice "$1"; }
               if [ "${DETACH:-0}" = 1 ] && [ "$SKIP_DISP" != 1 ] && [ "$disp" -eq "$NSEG" ] && [ -n "${SEAL_KEY:-}" ]; then
