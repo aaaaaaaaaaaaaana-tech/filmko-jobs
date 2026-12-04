@@ -7,7 +7,7 @@ on:
       title_id: { required: false, default: "" }
       work_id: { required: false, default: "" }
   schedule:
-    - cron: "7 */3 * * *"
+    - cron: "7,27,47 * * * *"
 permissions:
   contents: read
 concurrency:
@@ -20,6 +20,7 @@ jobs:
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      EVENT: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -5,11 +5,13 @@ import fs from 'node:fs';
 import { fsToken, sealDec } from './fs.mjs';
 const mode = process.argv[2] || 'full', ONE = process.argv[3] || '', WIDS = process.argv.slice(4).filter(Boolean);
 const SITE = process.env.SITE || 'filmko-main', BASE = `https://${SITE}.web.app/cat/`;
+async function prevEarly() { try { const r = await fetch(`https://${process.env.SITE || 'filmko-main'}.web.app/cat/index.json`, { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) return await r.json(); } catch {} return null; }
+if (process.env.EVENT === 'schedule') { const p0 = await prevEarly(); if (p0 && Date.now() - (p0.at || 0) < 170 * 60000) { console.log('catalog fresh, skipped (no reads)'); fs.mkdirSync('work/cat', { recursive: true }); process.exit(0); } }
 const { token, project } = await fsToken(process.env.FIREBASE_SA);
 const fb = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
 const H = { Authorization: 'Bearer ' + token };
 async function get(path) { for (let i = 0; i < 4; i++) { const r = await fetch(`${fb}/${path}`, { headers: H }); if (r.status === 404) return null; if (r.ok) return r.json(); if (r.status === 429) { await new Promise((s) => setTimeout(s, 2000 * (i + 1))); continue; } throw new Error(`get ${path} ${r.status}`); } throw new Error(`get ${path} 429`); }
-async function list(path) { const out = []; let pt = ''; do { const r = await fetch(`${fb}/${path}?pageSize=300${pt ? '&pageToken=' + pt : ''}`, { headers: H }); if (!r.ok) throw new Error(`list ${path} ${r.status}`); const j = await r.json(); out.push(...(j.documents || [])); pt = j.nextPageToken || ''; } while (pt); return out; }
+async function list(path) { const out = []; let pt = ''; do { let r; for (let i = 0; i < 5; i++) { r = await fetch(`${fb}/${path}?pageSize=300${pt ? '&pageToken=' + pt : ''}`, { headers: H }); if (r.status !== 429) break; await new Promise((s) => setTimeout(s, 3000 * (i + 1))); } if (!r.ok) throw new Error(`list ${path} ${r.status}`); const j = await r.json(); out.push(...(j.documents || [])); pt = j.nextPageToken || ''; } while (pt); return out; }
 function val(v) {
   if ('stringValue' in v) return v.stringValue; if ('integerValue' in v) return Number(v.integerValue); if ('doubleValue' in v) return v.doubleValue;
   if ('booleanValue' in v) return v.booleanValue; if ('timestampValue' in v) return Date.parse(v.timestampValue); if ('nullValue' in v) return null;
