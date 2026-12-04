@@ -258,13 +258,33 @@ jobs:
                 gh workflow run encode_seg.yml -R "$GITHUB_REPOSITORY" "${sargs[@]}" && disp=$((disp+1)) || echo "slice $si dispatch failed"
               done
               segok=0
+              seg_dispatch() { # $1 = slice index, rest = nothing: same inputs as the first dispatch
+                local si="$1" sl="$SL"
+                [ "$si" -eq $((NSEG-1)) ] && sl=0
+                local sargs=(-f id="$VID" -f tag="$TAG" -f idx="$si" -f start="$((si*SL))" -f len="$sl" -f qualities="$SEGQ" -f bitrate1080="$SBR" -f referer="${REFERER:-}")
+                if [ -n "${IN_URL:-}" ]; then sargs+=(-f url="$IN_URL"); else sargs+=(-f job_id="${JOB_ID:-}" -f item_id="${ITEM_ID:-$VID}"); fi
+                [ -n "${SOURCES:-}" ] && sargs+=(-f sources="$SOURCES")
+                gh workflow run encode_seg.yml -R "$GITHUB_REPOSITORY" "${sargs[@]}"
+              }
               if [ "$disp" -eq "$NSEG" ]; then
-                w0=$(date +%s)
-                while [ $(( $(date +%s) - w0 )) -lt 3000 ]; do
-                  nd="$(gh release view "$TAGP" --json assets -q '[.assets[].name|select(test("^done-[0-9]+\\.txt$"))]|length' 2>/dev/null || echo 0)"
-                  [ "${nd:-0}" -ge "$NSEG" ] && { segok=1; break; }
-                  if gh run list -R "$GITHUB_REPOSITORY" -w encode_seg.yml -L 40 --json displayTitle,conclusion -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|.conclusion' 2>/dev/null | grep -qx failure; then echo "a slice run failed"; break; fi
-                  sleep 15
+                # failover: a slice that dies is re-dispatched on a free runner instead of killing the film;
+                # finished slices are never redone (their done-<i>.txt stays in the part release).
+                for attempt in 1 2 3; do
+                  w0=$(date +%s)
+                  while [ $(( $(date +%s) - w0 )) -lt 3000 ]; do
+                    nd="$(gh release view "$TAGP" --json assets -q '[.assets[].name|select(test("^done-[0-9]+\\.txt$"))]|length' 2>/dev/null || echo 0)"
+                    [ "${nd:-0}" -ge "$NSEG" ] && { segok=1; break; }
+                    if gh run list -R "$GITHUB_REPOSITORY" -w encode_seg.yml -L 40 --json displayTitle,conclusion -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|.conclusion' 2>/dev/null | grep -qx failure; then echo "a slice run failed"; break; fi
+                    sleep 15
+                  done
+                  [ "$segok" = 1 ] && break
+                  miss=()
+                  have="$(gh release view "$TAGP" --json assets -q '.assets[].name' 2>/dev/null || true)"
+                  for ((si=0; si<NSEG; si++)); do printf '%s\n' "$have" | grep -qx "done-$si.txt" || miss+=("$si"); done
+                  [ "${#miss[@]}" -eq 0 ] && { segok=1; break; }
+                  echo "slice failover: ${#miss[@]} slice(s) missing, re-dispatching (attempt $attempt): ${miss[*]}"
+                  for si in "${miss[@]}"; do seg_dispatch "$si" && echo "  slice $si re-dispatched" || echo "  slice $si re-dispatch failed"; done
+                  sleep 20
                 done
               fi
               if [ "$segok" = 1 ]; then
