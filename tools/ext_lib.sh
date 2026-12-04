@@ -172,13 +172,17 @@ tg_get() { # bot_token file_id dest -> downloads through the bot API (a bot can 
 }
 
 tg_stat() { # bot_token file_id -> prints the file size telegram holds for that id (getFile only, no download)
-  local j try sz
-  for try in 1 2 3 4 5 6; do
+  local j try sz ra
+  for try in 1 2 3 4 5 6 7 8 9 10 11 12; do
     j="$(curl -sS --max-time 60 "https://api.telegram.org/bot$1/getFile?file_id=$(printf '%s' "$2" | jq -sRr @uri)" 2>/dev/null)" || j=""
     if [ "$(printf '%s' "$j" | jq -r '.ok // false' 2>/dev/null)" = true ]; then
       sz="$(printf '%s' "$j" | jq -r '.result.file_size // empty')"; [ -n "$sz" ] && { printf '%s\n' "$sz"; return 0; }
     fi
-    sleep $((try * 2))
+    # 429: wait exactly what telegram asks (many publishes share the same bots), plus jitter
+    ra="$(printf '%s' "$j" | jq -r '.parameters.retry_after // empty' 2>/dev/null)"
+    case "$ra" in ''|*[!0-9]*) ra=$((try * 2)) ;; esac
+    [ "$ra" -gt 90 ] && ra=90
+    sleep $((ra + RANDOM % 4))
   done
   return 1
 }
