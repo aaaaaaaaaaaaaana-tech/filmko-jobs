@@ -6,7 +6,7 @@ import { fsToken, sealDec } from './fs.mjs';
 const mode = process.argv[2] || 'full', ONE = process.argv[3] || '', WIDS = process.argv.slice(4).filter(Boolean);
 const SITE = process.env.SITE || 'filmko-main', BASE = `https://${SITE}.web.app/cat/`;
 async function prevEarly() { try { const r = await fetch(`https://${process.env.SITE || 'filmko-main'}.web.app/cat/index.json`, { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) return await r.json(); } catch {} return null; }
-if (process.env.EVENT === 'schedule') { const p0 = await prevEarly(); if (p0 && Date.now() - (p0.at || 0) < 170 * 60000) { console.log('catalog fresh, skipped (no reads)'); fs.mkdirSync('work/cat', { recursive: true }); process.exit(0); } }
+if (process.env.EVENT === 'schedule') { const p0 = await prevEarly(); if (p0 && Date.now() - (p0.fullAt || 0) < 170 * 60000) { console.log('catalog fresh, skipped (no reads)'); fs.mkdirSync('work/cat', { recursive: true }); process.exit(0); } }
 const { token, project } = await fsToken(process.env.FIREBASE_SA);
 const fb = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
 const H = { Authorization: 'Bearer ' + token };
@@ -38,13 +38,13 @@ if (mode === 'full') {
     await keysFor([...ids]); n += ids.size;
   }
   titles.sort((a, b) => (b.d.createdAt || 0) - (a.d.createdAt || 0));
-  put('index.json', { v: 1, at: Date.now(), titles });
+  put('index.json', { v: 1, at: Date.now(), fullAt: Date.now(), titles });
 } else {
   const d = await get('titles/' + ONE); if (!d) { console.log('no title doc', ONE); process.exit(0); }
   const plain = obj(d.fields), ids = new Set([...WIDS, ...workIds(ONE, plain)]);
   const eps = (await list(`titles/${ONE}/episodes`)).map((e) => { const p = obj(e.fields); workIds(idOf(e), p).forEach((x) => ids.add(x)); return { id: idOf(e), d: p }; });
   if (eps.length) put(`e/${ONE}.json`, { eps });
-  let idx = (await prev('index.json')) || { v: 1, titles: [] };
+  let idx = await prev('index.json'); if (!idx) { console.log('no catalog on Hosting yet: the next full run builds it'); process.exit(0); }
   idx.titles = idx.titles.filter((t) => t.id !== ONE); if (plain.published === true) idx.titles.push({ id: ONE, d: plain });
   idx.titles.sort((a, b) => (b.d.createdAt || 0) - (a.d.createdAt || 0)); idx.at = Date.now(); put('index.json', idx);
   await keysFor([...ids]); n = ids.size;
