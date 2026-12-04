@@ -39,11 +39,21 @@ def main():
     base = f"https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/documents"
     server_items = set()  # server-owned jobs: no app 'first chance' wait
     work = {}  # id -> (title_id, doc_path or "")
+    title_ids = []
     for td in docs(base + "/titles", t):
         tid = td["name"].split("/")[-1]
+        title_ids.append(tid)
         for i in ids_of(td): work.setdefault(i, (tid, ""))
         for ed in docs(base + f"/titles/{tid}/episodes", t):
             for i in ids_of(ed): work.setdefault(i, (tid, f"titles/{tid}/episodes/" + ed["name"].split("/")[-1]))
+    # works the guards take by themselves (akwam etc.): no queue job and no app job owns them, and their
+    # sealed title doc carries no plain id, so the readiness signal is the encrypted release v-<title id>
+    # the fetch job just created. Without this a guard's download never reaches the app.
+    for tid in title_ids:
+        if tid in work: continue
+        if gh("release", "view", f"v-{tid}", "-R", REPO, "--json", "createdAt").returncode == 0:
+            work[tid] = (tid, "")
+            server_items.add(tid)
     # server-owned queue jobs: fetch finished ok -> publish even if no phone linked the title (phone-independent)
     try:
         for pd in docs(base + "/pjstatus", t):
