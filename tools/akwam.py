@@ -395,9 +395,26 @@ def episode_dead(item_id):
             return False
         if any(x.get("status") != "completed" for x in mine):
             return False
-        return all(x.get("conclusion") in ("failure", "cancelled", "timed_out") for x in mine) and len(mine) < 4
+        if len(mine) >= 4:
+            return False
+        if all(x.get("conclusion") in ("failure", "cancelled", "timed_out") for x in mine):
+            return True
+        # آخر تشغيلة "نجحت" (فصلت الشرائح وخرجت) لكن مفيش إصدار det-/v- ليها ومفيش لينك تشغيل: اتيتّمت (الشرائح فشلت واتمسحت)، تتعاد
+        return all(x.get("conclusion") == "success" for x in mine) and not (_rel_exists("det-" + item_id) or _rel_exists("v-" + item_id))
     except Exception:
         return False
+
+
+def _rel_exists(tag):
+    u = "https://api.github.com/repos/%s/releases/tags/%s" % (REPO, tag)
+    try:
+        r = urllib.request.Request(u, headers={"Authorization": "Bearer " + GH, "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(r, timeout=30):
+            return True
+    except urllib.error.HTTPError as e:
+        return e.code != 404       # أي خطأ غير "مش موجود" نعتبره موجود (أمان: ما نعيدش حلقة شغالة)
+    except Exception:
+        return True
 
 
 def dispatched_before(item_id):
