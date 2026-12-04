@@ -2,6 +2,8 @@ name: fleet check
 run-name: fleet check
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "25 * * * *"   # كل ساعة: حساب ميت يتكشف لوحده
 permissions:
   contents: read
 jobs:
