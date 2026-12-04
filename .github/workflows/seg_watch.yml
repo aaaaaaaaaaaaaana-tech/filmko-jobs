@@ -4,6 +4,10 @@ run-name: seg watch
 # done re-runs fetch (resume path) to merge, encrypt and publish. Replaces one idle runner per film with one in total.
 on:
   workflow_dispatch:
+    inputs:
+      once:
+        description: "1 = one pass then exit (debug)"
+        required: false
   schedule:
     - cron: "*/10 * * * *"
 permissions:
@@ -18,6 +22,7 @@ jobs:
     timeout-minutes: 58
     env:
       GH_TOKEN: ${{ github.token }}
+      ONCE: ${{ inputs.once }}
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
     steps:
@@ -61,6 +66,7 @@ jobs:
               fi
               have="$(for i in "${!R[@]}"; do ghx "$i" release view "part-$vid" -R "${R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u)"
               nd="$(printf '%s\n' "$have" | grep -cE '^done-[0-9]+\.txt$' || true)"; case "$nd" in ''|*[!0-9]*) nd=0 ;; esac
+              echo "dbg $TAG accounts=${#R[@]} have_lines=$(printf '%s\n' "$have" | grep -c .) nd=$nd nseg=$nseg"
               if [ "$nd" -ge "$nseg" ]; then
                 act="$(gh run list -w fetch.yml -L 50 --json displayTitle,status -q '[.[]|select(.displayTitle=="fetch '"$vid"'" and .status!="completed")]|length' 2>/dev/null || echo 0)"
                 if [ "${act:-0}" = 0 ] && [ $(( now - ${LASTD[$vid]:-0} )) -gt 300 ]; then
@@ -102,6 +108,7 @@ jobs:
               done
               echo "$TAG: $nd/$nseg slices done"
             done <<< "$DETS"
+            [ "${ONCE:-}" = 1 ] && break
             sleep 20
           done
           # more detached films may remain: chain a fresh watcher (cron is the backup)
