@@ -238,6 +238,9 @@ echo "vmirrors/$ID verified: $mcount url(s) before the play link"
 
 fields="$(jq -n "${jqargs[@]}" "$jqprog")"
 fspatch "$TARGET_DOC?$mask" "{\"fields\":$fields}"
+# published works sort first in every install: the app lists titles by plain createdAt (newest 30/60), and drafts made at
+# claim time fill the first page. Published titles get a createdAt 10 days ahead, so old installs show them all too.
+case "$mask" in *published*) fspatch "$TARGET_DOC?updateMask.fieldPaths=createdAt" "{\"fields\":{\"createdAt\":{\"integerValue\":\"$(( $(date +%s) * 1000 + 864000000 ))\"}}}" && echo "createdAt bumped (published first)" || echo "WARN: createdAt bump failed" ;; esac
 
 # series: the first finished episode makes the (hidden) title visible; later episodes just appear under it.
 if [ -n "${DOC_PATH:-}" ] && command -v node >/dev/null 2>&1 && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ] && ! node "$SCRIPT_DIR"/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1; then
@@ -247,6 +250,7 @@ fi
 if [ -n "${DOC_PATH:-}" ] && [ -z "${DOC_PATH_GATED:-}" ]; then
   fspatch "titles/$PARENT_TITLE?updateMask.fieldPaths=published" '{"fields":{"published":{"booleanValue":true}}}' \
     && echo "series title titles/$PARENT_TITLE published=true" || echo "WARN: could not publish series title"
+  fspatch "titles/$PARENT_TITLE?updateMask.fieldPaths=createdAt" "{\"fields\":{\"createdAt\":{\"integerValue\":\"$(( $(date +%s) * 1000 + 864000000 ))\"}}}" || true
 fi
 
 # rd (full release date yyyy-MM-dd from TMDb) on movie title docs: only when its
