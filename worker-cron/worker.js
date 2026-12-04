@@ -1,5 +1,6 @@
 // Filmko cron worker. No secrets in this file. Secrets (set on the Worker, encrypted by Cloudflare):
-//   GH_TOKEN (workflow dispatch + read), FIREBASE_SA (service account JSON, read-only use), 
+//   GH_TOKEN (workflow dispatch + read), FIREBASE_SA (service account JSON, datastore read only),
+//   SEAL_KEY (opens the app's sealed secrets docs), TG_BOTS / TG_TOKEN (fallback bot list),
 
 // ---- /resolve?ref=tg://|kd://|mf://... : server-side ref resolution (tokens live only as Worker secrets) ----
 async function sha1hex(s) {
@@ -58,10 +59,14 @@ function deny(reason, status) {
 // uploaded after the parts; it lists each part's file id, size and sha256.
 // Serving: the app must never see a Telegram URL (it carries the bot token) and must never need the file
 // to fit in one message. /s presents the whole file - one document or many parts - as a single byte range.
-// Several bots and channels are a configuration, not code: TG_BOTS is a JSON list of {name, token, chat}.
-// One entry (or the older TG_TOKEN/TG_CHAT secrets) behaves exactly like before. Every extra bot is a
-// separate 20-messages-a-minute bucket for uploads and its own file ids for reads.
-function tgBots(env) {
+//
+// Several bots and channels are a configuration, not code. The list is read from the app's own sealed
+// docs, so a bot the user adds is live here within a minute - no deploy, no secret edit:
+//   secrets/jobsecrets  {TG_BOT_TOKEN, TG_CHAT_ID, TG_ON}      - the System tab's Telegram channel
+//   secrets/exttargets  {rows:[{provider,name,cred,base,on}]}  - external targets, telegram rows
+// The Worker's own TG_BOTS / TG_TOKEN secrets stay first-class as a fallback: a Firestore outage can
+// never take playback down. Every bot is a separate 20-messages-a-minute bucket and its own file ids.
+function envBots(env) {
   let list = [];
   if (env.TG_BOTS) {
     try {
@@ -69,11 +74,130 @@ function tgBots(env) {
       if (Array.isArray(a)) list = a.map((x, i) => ({ name: String((x && x.name) || ("b" + i)), token: String((x && x.token) || ""), chat: String((x && x.chat) || "") })).filter((x) => x.token);
     } catch (e) { list = []; }
   }
-  if (!list.length && env.TG_TOKEN) list = [{ name: "b0", token: env.TG_TOKEN, chat: String(env.TG_CHAT || "") }];
+  if (env.TG_TOKEN && !list.some((x) => x.token === env.TG_TOKEN)) list.push({ name: "b0", token: env.TG_TOKEN, chat: String(env.TG_CHAT || "") });
   return list;
 }
-function tgBot(env, i) {
-  const l = tgBots(env);
+
+// ---- Firestore: service account -> access token, then plain REST reads ----
+const SA = { at: 0, tok: "", project: "" };
+async function gcpToken(env) {
+  const now = Math.floor(Date.now() / 1000);
+  if (SA.tok && now - SA.at < 3000) return SA;
+  if (!env.FIREBASE_SA) throw new Error("no FIREBASE_SA");
+  const sa = JSON.parse(env.FIREBASE_SA);
+  const hdr = b64url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const pay = b64url(new TextEncoder().encode(JSON.stringify({ iss: sa.client_email, scope: "https://www.googleapis.com/auth/datastore", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 })));
+  const pem = String(sa.private_key || "").replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const key = await crypto.subtle.importKey("pkcs8", Uint8Array.from(atob(pem), (c) => c.charCodeAt(0)), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(hdr + "." + pay));
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=" + hdr + "." + pay + "." + b64url(sig),
+  });
+  const j = await r.json().catch(() => null);
+  if (!j || !j.access_token) throw new Error("gcp token HTTP " + r.status);
+  SA.tok = j.access_token; SA.at = now; SA.project = sa.project_id;
+  return SA;
+}
+async function fsDoc(env, path) {
+  const t = await gcpToken(env);
+  const r = await fetch("https://firestore.googleapis.com/v1/projects/" + t.project + "/databases/(default)/documents/" + path, { headers: { authorization: "Bearer " + t.tok } });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error("fs " + path + " HTTP " + r.status);
+  return r.json();
+}
+// "1.<kid>.<b64url(iv12 + ciphertext + tag16)>", AES-256-GCM, AAD = the doc path - the app's Seal format.
+async function sealDec(keyB64, aad, sealed) {
+  const raw = b64urlDec(sealed.split(".").slice(2).join("."));
+  if (raw.length < 29) throw new Error("sealed too short");
+  const iv = raw.subarray(0, 12), tag = raw.subarray(raw.length - 16), ct = raw.subarray(12, raw.length - 16);
+  const body = new Uint8Array(ct.length + tag.length);
+  body.set(ct, 0); body.set(tag, ct.length);
+  const k = await crypto.subtle.importKey("raw", b64urlDec(keyB64), "AES-GCM", false, ["decrypt"]);
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv, additionalData: new TextEncoder().encode(aad), tagLength: 128 }, k, body);
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+function plainFields(doc) {
+  const o = {};
+  for (const [k, v] of Object.entries((doc && doc.fields) || {})) {
+    if (k === "_c") continue;
+    o[k] = v.stringValue !== undefined ? v.stringValue : v.integerValue !== undefined ? v.integerValue : v.booleanValue !== undefined ? v.booleanValue : "";
+  }
+  return o;
+}
+// the app seals with AAD = "secrets/<doc>"; older writers used the bare doc name. Accept both, like tools/fs.mjs.
+async function sealedObj(env, doc, name) {
+  const plain = plainFields(doc);
+  const sealed = doc && doc.fields && doc.fields._c && doc.fields._c.stringValue;
+  if (!sealed || !env.SEAL_KEY) return plain;
+  for (const aad of ["secrets/" + name, name]) {
+    try { return Object.assign({}, plain, await sealDec(env.SEAL_KEY, aad, sealed)); } catch (e) {}
+  }
+  return plain;
+}
+const shortErr = (e) => String((e && e.message) || e).slice(0, 120);
+
+// Every Telegram bot the app knows about. Never throws: a Firestore problem just leaves this list empty.
+async function appBots(env) {
+  const out = [];
+  const notes = [];
+  if (!env.FIREBASE_SA) return { list: out, err: "no_firestore_creds" };
+  try {
+    const js = await sealedObj(env, await fsDoc(env, "secrets/jobsecrets"), "jobsecrets");
+    if (String(js.TG_ON !== undefined && js.TG_ON !== null ? js.TG_ON : "1") !== "0") {
+      const chat = String(js.TG_CHAT_ID || "").trim();
+      for (const t of String(js.TG_BOT_TOKEN || "").split(",").map((s) => s.trim()).filter(Boolean)) out.push({ name: "app", token: t, chat: chat });
+    }
+  } catch (e) { notes.push("jobsecrets: " + shortErr(e)); }
+  try {
+    const ext = await sealedObj(env, await fsDoc(env, "secrets/exttargets"), "exttargets");
+    let rows = ext.rows;
+    if (typeof ext._p === "string") { try { rows = JSON.parse(ext._p).rows; } catch (e) {} }
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (String(r.provider || "").toLowerCase() !== "telegram") continue;
+      if (!(r.on === true || r.on === "true")) continue;
+      const chat = String(r.base || "").trim();
+      if (!chat) continue;
+      const nm = String(r.name || "tg").replace(/[^A-Za-z0-9_-]+/g, "_") || "tg";
+      for (const t of String(r.cred || "").split(",").map((s) => s.trim()).filter(Boolean)) out.push({ name: nm, token: t, chat: chat });
+    }
+  } catch (e) { notes.push("exttargets: " + shortErr(e)); }
+  return { list: out, err: notes.join("; ") };
+}
+
+const ABOTS = { at: 0, list: [], err: "", ready: false };
+const ABOTS_TTL = 60000; // one Firestore read a minute per isolate is plenty for a config list
+async function refreshAppBots(env) {
+  ABOTS.at = Date.now();
+  try {
+    const r = await appBots(env);
+    ABOTS.list = r.list;
+    ABOTS.err = r.err || "";
+    if (!r.err) {
+      const j = JSON.stringify(r.list);
+      if (env.STATE && (await env.STATE.get("tg_app_bots")) !== j) await env.STATE.put("tg_app_bots", j); // write only on change
+    }
+  } catch (e) {
+    ABOTS.err = shortErr(e);
+    if (!ABOTS.ready && env.STATE) { try { const j = await env.STATE.get("tg_app_bots"); if (j) ABOTS.list = JSON.parse(j); } catch (_) {} }
+  }
+  ABOTS.ready = true;
+}
+
+// The whole list: the app's bots (the ones the user adds) then the Worker's own secrets, deduped by token.
+async function tgBots(env) {
+  if (Date.now() - ABOTS.at > ABOTS_TTL) await refreshAppBots(env);
+  const seen = new Set();
+  const out = [];
+  for (const b of ABOTS.list.concat(envBots(env))) {
+    if (!b.token || seen.has(b.token)) continue;
+    seen.add(b.token);
+    out.push(b);
+  }
+  return out;
+}
+async function tgBot(env, i) {
+  const l = await tgBots(env);
   if (!l.length) return null;
   const k = Number.isFinite(i) ? Math.min(Math.max(0, i | 0), l.length - 1) : 0;
   return l[k];
@@ -211,8 +335,7 @@ async function resolveRef(env, ref, botIdx) {
     // a file id is only readable by the bot that uploaded it: try the indexed bot first, then every other
     // configured bot (TG_BOTS entries and the legacy TG_TOKEN), so a re-ordered list never breaks reads
     const fid = ref.split("/").pop();
-    const list = tgBots(env).map((b) => b.token);
-    if (env.TG_TOKEN && !list.includes(env.TG_TOKEN)) list.push(env.TG_TOKEN);
+    const list = (await tgBots(env)).map((b) => b.token);
     if (!list.length) return null;
     const k = Number.isFinite(botIdx) ? Math.min(Math.max(0, botIdx | 0), list.length - 1) : 0;
     const order = [list[k], ...list.filter((_, i) => i !== k)];
@@ -312,8 +435,9 @@ export default {
       const t5 = (await env.STATE.get("tick5")) || "0";
       const o = JSON.parse(h);
       o.tick5 = Number(t5);
-      const bl = tgBots(env);
-      o.tg = { bots: bl.length, names: bl.map((x) => x.name), chats: bl.map((x) => x.chat) };
+      const bl = await tgBots(env);
+      o.tg = { bots: bl.length, names: bl.map((x) => x.name), chats: bl.map((x) => x.chat), app: ABOTS.list.length, src: ABOTS.err ? "env_only" : "app+env" };
+      if (ABOTS.err) o.tg.err = ABOTS.err;
       return new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
     }
     if (u.pathname === "/whoami") { // diagnostic: reports only what is wrong with the caller's own token
