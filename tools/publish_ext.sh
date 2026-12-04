@@ -238,6 +238,11 @@ if [ -z "${DOC_PATH:-}" ] && [ -n "${TMDB_KEY:-}" ] && [ -n "${NAME:-}" ]; then
   fi
 fi
 
+# plain poster (public TMDb image url only) for the QR/download page; the name stays sealed. Not fatal.
+if [ -z "${DOC_PATH:-}" ] && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ] && command -v node >/dev/null 2>&1; then
+  node tools/poster_plain.mjs "$TITLE_ID" 2>&1 | tail -2 || echo "poster_plain skipped"
+fi
+
 # vkeys doc: the app needs the RAW 32-byte AES key as base64 in k (not the wrapped blob).
 # Keep an existing valid k; otherwise unwrap $ID.key with the secrets/enc RSA-3072
 # private key (RSA-OAEP SHA-256). Fail loudly if a 32-byte key cannot be produced.
