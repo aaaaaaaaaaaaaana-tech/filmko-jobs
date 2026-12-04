@@ -752,6 +752,8 @@ def take_series(info, sec):
         fs_set(srckey_path(ssrc, sident), {"src": ssrc, "ident": sident, "titleId": item_id,
                                             "name": info["title"], "at": int(time.time() * 1000)}, merge=False)
     n_new = 0
+    if os.environ.get("EP_LIMIT"):
+        eps = eps[:int(os.environ["EP_LIMIT"])]    # تجربة: أول N حلقات بس
     for e in eps:
         sk = "s%02de%03d" % (e["season"], e["number"])
         ep_id = "%s%s" % (item_id, sk)
