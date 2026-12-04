@@ -1,0 +1,22 @@
+name: cat static
+run-name: cat static (from encrypted content backup)
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: unpack
+        env:
+          CAT_PASS: ${{ secrets.CAT_PASS }}
+        run: |
+          set -eu
+          printf '%s' "$CAT_PASS" > /tmp/cp.txt
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass file:/tmp/cp.txt -in tools/cat_static.enc | tar xzf -
+          ls work/cat | head; find work/cat -type f | wc -l
+      - name: deploy to Firebase Hosting (/cat/, no Firestore reads)
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: python3 tools/catalog_deploy.py
