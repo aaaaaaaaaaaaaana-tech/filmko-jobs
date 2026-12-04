@@ -46,12 +46,24 @@ for repo, tok in rows:
     try:
         subprocess.run(["bash", "-c", f"cp -r . {d}/t && rm -rf {d}/t/.git"], check=True)
         t = d + "/t"
-        # workers only: no guards, watchers or schedules in the copies (the guard lives in filmko-jobs alone)
-        keep = {"fetch.yml", "encode_seg.yml", "encode_part.yml"}
+        # every copy carries the whole pipeline but stays inert: schedules are stripped, and standby.yml
+        # (the only scheduled file) runs the guard from here when the primary repo stops answering.
         wd = t + "/.github/workflows"
         for fn in os.listdir(wd):
-            if fn not in keep: os.remove(wd + "/" + fn)
+            if fn in ("acct_sync.yml", "app_build.yml"): os.remove(wd + "/" + fn); continue
+            lines = open(wd + "/" + fn).read().split("\n"); out = []; skip = False
+            for ln in lines:
+                if ln.startswith("  schedule:"): skip = True; continue
+                if skip and (ln.startswith("    ") or ln.strip() == ""): continue
+                skip = False; out.append(ln)
+            txt = "\n".join(out)
+            if "workflow_dispatch" not in txt.split("jobs:")[0]:
+                txt = txt.replace("\non:\n", "\non:\n  workflow_dispatch:\n", 1)
+            open(wd + "/" + fn, "w").write(txt)
         shutil.copy(t + "/tools/fleet_build/fleet_build.yml", wd + "/fleet_build.yml")  # a new token can build right away
+        shutil.copy(t + "/tools/standby/standby.yml", wd + "/standby.yml")
+        open(t + "/tools/primary_repo.txt", "w").write(os.environ.get("GITHUB_REPOSITORY", "") + "\n")
+        open(t + "/tools/fleet_repos.txt", "w").write("\n".join(sorted(r for r, _ in rows)) + "\n")
         env = dict(os.environ, GIT_AUTHOR_NAME="filmko", GIT_AUTHOR_EMAIL="f@f", GIT_COMMITTER_NAME="filmko", GIT_COMMITTER_EMAIL="f@f")
         run = lambda *a: subprocess.run(a, cwd=t, env=env, capture_output=True, text=True)
         run("git", "init", "-q", "-b", "main"); run("git", "add", "-A"); run("git", "commit", "-qm", "sync from filmko-jobs")
