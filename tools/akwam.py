@@ -1304,27 +1304,35 @@ def main():
         log("حارس القديم (حد %d أعمال جديدة)" % cap)
         total_new = 0
         pages = c.get("oldPages") or {}
+        # all sections in parallel (same rule as the new guard): fetch each section's page once, then take one new work per section per round
+        lists, last_of, ptr = {}, {}, {}
         for sec in SEC:
             if not (c.get("s_" + sec) is True or c.get("s_" + sec) == "true"):
                 continue
             p = int(pages.get(sec) or 1) if isinstance(pages, dict) else 1
             ids, last = listing(base, sec, p)
+            lists[sec] = ids; last_of[sec] = (p, last); ptr[sec] = 0
             log(" ", SEC_AR[sec], "صفحة", p, "من", last, "—", len(ids), "عمل")
-            for u in ids:
+        while total_new < cap and any(ptr[x] < len(lists[x]) for x in lists):
+            for sec in lists:
                 if total_new >= cap:
                     break
-                try:
-                    info = item_info(u)
-                    if not info:
-                        continue
-                    if take(info, sec) == "new":
-                        total_new += 1
-                except Exception as e:
-                    log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
-                time.sleep(0.5)
-            if total_new >= cap:
-                break
-            pages[sec] = (p % max(last, 1)) + 1
+                while ptr[sec] < len(lists[sec]):
+                    u = lists[sec][ptr[sec]]; ptr[sec] += 1
+                    try:
+                        info = item_info(u)
+                        if not info:
+                            continue
+                        if take(info, sec) == "new":
+                            total_new += 1
+                            break
+                    except Exception as e:
+                        log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
+                    time.sleep(0.5)
+        for sec in lists:
+            p, last = last_of[sec]
+            if ptr[sec] >= len(lists[sec]):
+                pages[sec] = (p % max(last, 1)) + 1
         cfg_set(oldPages=json.dumps(pages), oldDone=int(c.get("oldDone") or 0) + total_new,
                 oldTotal=int(c.get("oldTotal") or 0), lastAt=int(time.time() * 1000),
                 lastAdded=total_new)
@@ -1381,8 +1389,10 @@ def main():
                 sig=json.dumps(sig), lastNote="" if total_new else "مفيش جديد")
         log("خلص (مصدر متعلم)، شاف %d وضاف %d" % (seen, total_new))
         return 0
-    # two passes: first at most 2 new works per section (so every section, series first, gets its share), then fill up to CAP
-    for QUOTA in (2, CAP):
+    # all sections in parallel: round-robin, one new work per section per pass, until CAP (user rule 17:20: no section waits behind another)
+    for QUOTA in [1] * max(CAP, 1):
+        if total_new >= CAP:
+            break
         for sec in SEC:
             if not (c.get("s_" + sec) is True or c.get("s_" + sec) == "true"):
                 continue
