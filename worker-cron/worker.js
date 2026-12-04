@@ -320,7 +320,7 @@ function sliceStream(env, parts, start, end) {
   // per-request latency (about 10MB/s here) no matter how fast the client was. Chunks are now fetched
   // PAR ahead in parallel and handed out in order: one connection gets the speed of several, and the
   // first chunk is still small so playback starts just as fast.
-  const CH = 4194304, FIRST = 1048576, PAR = 4;
+  const CH = 4194304, FIRST = 1048576, PAR = 8;
   const urls = new Map();
   const urlOf = async (i) => {
     if (!urls.has(i)) urls.set(i, parts[i].url || tgUrl(env, parts[i].fid, parts[i].bot));
