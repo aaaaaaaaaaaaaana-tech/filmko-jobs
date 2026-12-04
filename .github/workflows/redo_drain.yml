@@ -1,0 +1,50 @@
+name: redo-drain
+run-name: redo-drain
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: redo-drain
+  cancel-in-progress: false
+jobs:
+  drain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      WR: ${{ secrets.GH_PAT || github.token }}
+      RD: ${{ secrets.GH_RD1 || secrets.GH_PAT || github.token }}
+      REPO: ${{ github.repository }}
+      T0: "2026-12-04T18:45:00Z"
+      CAP: "10"
+    steps:
+      - uses: actions/checkout@v4
+      - name: re-fetch orphaned works from tools/redo_queue.tsv in order, keeping at most CAP fetches in flight (no Firestore needed)
+        run: |
+          set -u
+          [ -s tools/redo_queue.tsv ] || { echo "queue empty"; exit 0; }
+          GH_TOKEN="$RD" gh api "repos/$REPO/actions/workflows/fetch.yml/runs?per_page=100" -q '.workflow_runs[]|[.display_title[6:],.status,.created_at]|@tsv' > /tmp/runs.tsv || exit 0
+          inflight=$(awk -F'\t' '$2!="completed"' /tmp/runs.tsv | wc -l)
+          room=$((CAP - inflight)); echo "in flight: $inflight, room: $room"
+          [ "$room" -gt 0 ] || exit 0
+          GH_TOKEN="$RD" gh release download moved -R "$REPO" -p moved.txt -O /tmp/moved.txt --clobber >/dev/null 2>&1 || : > /tmp/moved.txt
+          GH_TOKEN="$RD" gh release list -R "$REPO" -L 300 --json tagName -q '.[].tagName' > /tmp/tags.txt || exit 0
+          n=0; left=0
+          while IFS=$'\t' read -r id url doc ref; do
+            [ -n "$id" ] || continue
+            grep -qxF "$id" /tmp/moved.txt && continue
+            grep -qxF "v-$id" /tmp/tags.txt && continue
+            grep -qxF "det-$id" /tmp/tags.txt && continue
+            awk -F'\t' -v i="$id" -v t="$T0" '$1==i && $3>t{f=1} END{exit !f}' /tmp/runs.tsv && continue
+            left=$((left+1))
+            [ "$n" -lt "$room" ] || continue
+            args=(-f "id=$id" -f "url=$url" -f detach=1)
+            [ -n "$doc" ] && args+=(-f "doc_path=$doc")
+            [ -n "$ref" ] && args+=(-f "referer=$ref")
+            GH_TOKEN="$WR" gh workflow run fetch.yml -R "$REPO" "${args[@]}" && { echo "dispatched $id"; n=$((n+1)); } || echo "dispatch failed $id"
+            sleep 2
+          done < tools/redo_queue.tsv
+          echo "dispatched $n, still queued $left"
