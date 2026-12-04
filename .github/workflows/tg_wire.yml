@@ -1,0 +1,25 @@
+name: tg wire
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  w:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: give the worker every bot (file ids are per bot, so the worker must hold all tokens to read each part back)
+        working-directory: worker-cron
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 03f0c72aa6bcf6f094357d84e6429953
+          B1: ${{ secrets.TG_BOT_TOKEN }}
+          B2: ${{ secrets.TG_BOT_TOKEN_2 }}
+          B3: ${{ secrets.TG_BOT_TOKEN_3 }}
+          CHAT: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          for t in "$B1" "$B2" "$B3"; do [ -n "$t" ] && echo "::add-mask::$t"; done
+          J=$(jq -nc --arg c "$CHAT" --arg a "$B1" --arg b "$B2" --arg d "$B3" '[{name:"b0",token:$a,chat:$c},{name:"b1",token:$b,chat:$c},{name:"b2",token:$d,chat:$c}] | map(select(.token!=""))')
+          echo "bots in TG_BOTS: $(echo "$J" | jq length)"
+          printf '%s' "$J" | npx --yes wrangler@3 secret put TG_BOTS 2>&1 | sed 's/[A-Za-z0-9_:-]\{30,\}/[redacted]/g' | tail -5
