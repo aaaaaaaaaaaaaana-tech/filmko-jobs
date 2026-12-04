@@ -1,0 +1,40 @@
+name: catalog add
+run-name: catalog add (static, no Firestore) deploy=${{ inputs.deploy }} selftest=${{ inputs.selftest }}
+on:
+  workflow_dispatch:
+    inputs:
+      deploy: { description: "deploy to Hosting", required: false, default: "true" }
+      selftest: { description: "add the synthetic test entry from tools/cat_test (never with deploy)", required: false, default: "false" }
+  schedule:
+    - cron: "3,13,23,33,43,53 * * * *"
+permissions:
+  contents: read
+concurrency:
+  group: catalog-add
+  cancel-in-progress: false
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: collect publish records (release catadd)
+        run: |
+          mkdir -p catadd
+          gh release download catadd -R "$GITHUB_REPOSITORY" -p 'catadd-*.json' -D catadd --clobber 2>/dev/null || echo "no catadd release yet"
+          if [ "${{ inputs.selftest }}" = "true" ]; then cp tools/cat_test/catadd-*.json catadd/; fi
+          ls catadd | wc -l
+      - name: build additive catalog and verify old entries are unchanged
+        run: node tools/catalog_add.mjs catadd
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: cat-build, path: work/cat, if-no-files-found: ignore }
+      - name: deploy to Firebase Hosting (/cat/ only, no Firestore)
+        if: ${{ inputs.selftest != 'true' && inputs.deploy != 'false' }}
+        run: python3 tools/catalog_deploy.py

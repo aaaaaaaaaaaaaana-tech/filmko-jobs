@@ -293,12 +293,12 @@ if { [ -z "$existing_k" ] || [ "$(printf '%s' "$existing_k" | base64 -d 2>/dev/n
     k_b64="$(printf '%s' "$k2hex" | python3 -c 'import sys,base64; sys.stdout.write(base64.b64encode(bytes.fromhex(sys.stdin.read())).decode())')"
     fspatch "vkeys/$ID?updateMask.fieldPaths=k&updateMask.fieldPaths=at" \
       "{\"fields\":{\"k\":{\"stringValue\":\"$k_b64\"},\"at\":{\"timestampValue\":\"$(date -u +%FT%TZ)\"}}}" && KEY2_OK=1 && echo "vkeys/$ID written from key2 (no secrets/enc read)"
-    unset k_b64 k2hex
+    KFIN="$k_b64"; unset k_b64 k2hex
   fi
 fi
 if [ -n "$KEY2_OK" ]; then :
 elif [ -n "$existing_k" ] && [ "$(printf '%s' "$existing_k" | base64 -d 2>/dev/null | wc -c)" = "32" ]; then
-  echo "vkeys/$ID: existing k valid (32 bytes) - kept"
+  KFIN="$existing_k"; echo "vkeys/$ID: existing k valid (32 bytes) - kept"
 else
   enc_key_b64="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/secrets/enc" | secrets_key "secrets/enc" || true)"
   [ -n "$enc_key_b64" ] || { enc_key_b64="${ENC_KEY_B64:-}"; [ -n "$enc_key_b64" ] && echo "secrets/enc read failed (429): using the stored copy of the unwrap key"; }
@@ -313,7 +313,7 @@ else
   fi
   shred -u /tmp/enc_priv.der /tmp/enc_priv.pem 2>/dev/null || rm -f /tmp/enc_priv.der /tmp/enc_priv.pem
   [ "$(wc -c < /tmp/raw_key.bin)" = "32" ] || { shred -u /tmp/raw_key.bin 2>/dev/null || rm -f /tmp/raw_key.bin; echo "ABORT: unwrapped key is not 32 bytes - GitHub release untouched"; exit 1; }
-  k_b64="$(base64 -w0 /tmp/raw_key.bin)"
+  k_b64="$(base64 -w0 /tmp/raw_key.bin)"; KFIN="$k_b64"
   shred -u /tmp/raw_key.bin 2>/dev/null || rm -f /tmp/raw_key.bin
   if fspatch "vkeys/$ID?updateMask.fieldPaths=k&updateMask.fieldPaths=at" \
     "{\"fields\":{\"k\":{\"stringValue\":\"$k_b64\"},\"at\":{\"timestampValue\":\"$(date -u +%FT%TZ)\"}}}"; then WROTE_K=1; fi
@@ -327,6 +327,15 @@ if [ "$vcode" = 429 ] && { [ -n "$KEY2_OK" ] || [ -n "${WROTE_K:-}" ]; }; then g
 echo "vkeys/$ID verified: k decodes to 32 bytes"
 
 echo "Firestore updated: $TARGET_DOC vkeys/$ID vmirrors/$ID"
+
+# ---- static catalog feed (no Firestore): hand the finished work to catalog_add.yml ----
+if [ "${DRY_RUN:-1}" != 1 ] && [ -n "${KFIN:-}" ] && { [ -n "${DOC_PATH:-}" ] && [ -z "${DOC_PATH_GATED:-}" ] || case "$mask" in *published*) true;; *) false;; esac; }; then
+  jq -n --arg id "$ID" --arg doc "$TARGET_DOC" --arg title "$PARENT_TITLE" --argjson fields "$fields" --slurpfile vm mirrors_merged.json --arg k "$KFIN" --argjson ts "$(date +%s)" \
+    '{id:$id,doc:$doc,title:$title,fields:$fields,vm:$vm[0],k:$k,ts:$ts}' > "catadd-$ID.json" \
+  && { gh release view catadd -R "$REPO" >/dev/null 2>&1 || gh release create catadd -R "$REPO" -t catadd -n "static catalog feed" --prerelease >/dev/null 2>&1 || true; } \
+  && for i in 1 2 3; do gh release upload catadd "catadd-$ID.json" -R "$REPO" --clobber >/dev/null 2>&1 && { echo "catadd-$ID.json uploaded (static catalog feed)"; gh workflow run catalog_add.yml -R "$REPO" >/dev/null 2>&1 || true; break; }; sleep 5; done \
+  || echo "WARN: catalog feed for $ID not uploaded (the 10-minute catalog_add run cannot see it)"
+fi
 
 # ---- moved registry: record the id BEFORE anything leaves GitHub ----
 # A release that leaves GitHub with no line in moved.txt is a hole: mirror_sync restores .flk files

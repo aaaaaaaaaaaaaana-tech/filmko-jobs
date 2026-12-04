@@ -1,0 +1,29 @@
+{
+  "id": "ak0d118d2b9e",
+  "doc": "titles/ak0d118d2b9e",
+  "title": "ak0d118d2b9e",
+  "fields": {
+    "published": {
+      "booleanValue": true
+    },
+    "quality": {
+      "stringValue": "1080p"
+    },
+    "main": {
+      "stringValue": "flk://ak0d118d2b9e/ak0d118d2b9e-1080.flk"
+    },
+    "play1080": {
+      "stringValue": "flk://ak0d118d2b9e/ak0d118d2b9e-1080.flk"
+    },
+    "dl1080": {
+      "stringValue": "flk://ak0d118d2b9e/ak0d118d2b9e-1080.flk"
+    }
+  },
+  "vm": {
+    "ak0d118d2b9e_1080": [
+      "tg://test/1"
+    ]
+  },
+  "k": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "ts": 1796400000
+}
