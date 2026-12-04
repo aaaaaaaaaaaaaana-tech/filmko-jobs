@@ -417,18 +417,57 @@ def _rel_exists(tag):
         return True
 
 
-def dispatched_before(item_id):
-    """fetch.yml بيسجّل عنوان التشغيلة fetch <id> — لو موجود يبقى اتبعت قبل كده"""
-    if not (GH and REPO):
-        return False
-    u = "https://api.github.com/repos/%s/actions/workflows/fetch.yml/runs?per_page=60" % REPO
+def _accts():
+    """repo|token rows written by tools/accts.sh (main repo first, then every live replica with fetch.yml)"""
+    rows = []
     try:
-        r = urllib.request.Request(u, headers={"Authorization": "Bearer " + GH, "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(r, timeout=30) as f:
-            d = json.loads(f.read().decode())
-        return any((x.get("display_title") or "") == "fetch " + item_id for x in d.get("workflow_runs", []))
+        for l in open("/tmp/accts.txt"):
+            if "|" in l:
+                r, t = l.strip().split("|", 1)
+                rows.append((r, t))
     except Exception:
-        return False
+        pass
+    if not rows and GH and REPO:
+        rows = [(REPO, GH)]
+    return rows
+
+
+_LOAD = {}
+
+
+def _runs(repo, tok, per=60):
+    u = "https://api.github.com/repos/%s/actions/workflows/fetch.yml/runs?per_page=%d" % (repo, per)
+    r = urllib.request.Request(u, headers={"Authorization": "Bearer " + tok, "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(r, timeout=30) as f:
+        return json.loads(f.read().decode()).get("workflow_runs", [])
+
+
+def dispatched_before(item_id):
+    """fetch.yml بيسجّل عنوان التشغيلة fetch <id> — لو موجود في أي حساب يبقى اتبعت قبل كده"""
+    for repo, tok in _accts():
+        try:
+            runs = _runs(repo, tok)
+        except Exception:
+            continue
+        if repo not in _LOAD:
+            _LOAD[repo] = sum(1 for x in runs if x.get("status") != "completed")
+        if any((x.get("display_title") or "") == "fetch " + item_id for x in runs):
+            return True
+    return False
+
+
+def _pick():
+    """least-loaded account (in-flight fetch runs); the main repo wins ties"""
+    best = None
+    for repo, tok in _accts():
+        if repo not in _LOAD:
+            try:
+                _LOAD[repo] = sum(1 for x in _runs(repo, tok, 100) if x.get("status") != "completed")
+            except Exception:
+                continue
+        if best is None or _LOAD[repo] < _LOAD[best[0]]:
+            best = (repo, tok)
+    return best or (REPO, GH)
 
 
 def dispatch(item_id, url, referer="", doc_path=""):
@@ -443,13 +482,18 @@ def dispatch(item_id, url, referer="", doc_path=""):
     if referer:
         ins["referer"] = q(referer)      # سيرفرات الملفات بترفض من غير Referer
     body = json.dumps({"ref": "main", "inputs": ins}).encode()
-    u = "https://api.github.com/repos/%s/actions/workflows/fetch.yml/dispatches" % REPO
+    trepo, ttok = _pick()
+    u = "https://api.github.com/repos/%s/actions/workflows/fetch.yml/dispatches" % trepo
     r = urllib.request.Request(u, data=body, method="POST",
-                               headers={"Authorization": "Bearer " + GH, "Accept": "application/vnd.github+json",
+                               headers={"Authorization": "Bearer " + ttok, "Accept": "application/vnd.github+json",
                                         "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(r, timeout=30) as f:
-            return f.status in (200, 204)
+            ok = f.status in (200, 204)
+            if ok:
+                _LOAD[trepo] = _LOAD.get(trepo, 0) + 1
+                log("    dispatched on", trepo, "(load now %d)" % _LOAD[trepo])
+            return ok
     except Exception as e:
         log("    ! dispatch failed", e)
         return False
