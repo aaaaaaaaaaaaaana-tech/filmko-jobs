@@ -92,6 +92,11 @@ for line in sys.stdin:
         except Exception as e: rec(deferred, repo=repo, name="*", why=f"error {type(e).__name__}")
 
 
+# manual deletions done by hand (passed in by a dispatch) go into the same log
+try:
+    for m in json.loads(os.environ.get("MANUAL", "") or "[]"):
+        rec(deleted, repo=m["repo"], name=m["name"], size=int(m["size"]), type="release", why=m.get("why", "تنظيف يدوي بموافقة المستخدم"))
+except Exception as e: print("manual list ignored", type(e).__name__)
 AR = {"orphan: no title, status, mirror or claim, older than 24h": "يتيم بلا عمل ولا حالة ولا مرايا، أقدم من 24 ساعة",
       "slice/test leftover older than 24h": "بقايا شريحة/اختبار أقدم من 24 ساعة", "older than 1 day": "أقدم من يوم",
       "younger than 24h": "أصغر من 24 ساعة", "a workflow run is active": "فيه تشغيل شغال", "Firestore not readable": "قاعدة البيانات مش مقروءة",
@@ -114,11 +119,6 @@ _dk = NOW.strftime("%Y%m%d")
 pj(f"sweep-{_dk}-00", f"المسح اليومي: اتمسح {len(deleted)} ، حرّر {mb(sum(d['size'] for d in deleted))} ، اتأجل {len(deferred)}")
 for n, d in enumerate(deleted, 1): pj(f"sweep-{_dk}-{n:02d}", f"اتمسح: {d['name']} ({d['type']}) {mb(d['size'])} على {d['repo'].split('/')[0]} — {ar(d['why'])}")
 for n, d in enumerate([x for x in deferred if x['name'] != '*'][:10], 1): pj(f"sweep-{_dk}-d{n:02d}", f"مؤجل: {d['name']} {mb(d.get('size', 0))} — {ar(d['why'])}")
-# manual deletions done by hand (passed in by a dispatch) go into the same log
-try:
-    for m in json.loads(os.environ.get("MANUAL", "") or "[]"):
-        rec(deleted, repo=m["repo"], name=m["name"], size=int(m["size"]), type="release", why=m.get("why", "تنظيف يدوي بموافقة المستخدم"))
-except Exception as e: print("manual list ignored", type(e).__name__)
 freed = sum(d["size"] for d in deleted)
 day = NOW.strftime("%Y-%m-%d")
 os.makedirs("sweep/log", exist_ok=True)
