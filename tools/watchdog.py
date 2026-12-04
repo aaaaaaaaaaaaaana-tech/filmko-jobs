@@ -44,6 +44,12 @@ for r in rels:
     i = m.group(1)
     if age_min(r["createdAt"]) < STALL_MIN: continue
     t = get("titles/" + i)
+    if t is None:  # orphan release with no title doc: nothing to publish; clear an alert this watchdog wrote earlier
+        cur = get("pjstatus/" + i)
+        if cur and cur.get("fields", {}).get("reason", {}).get("stringValue") in ("stalled_unpublished", "publish_failed_3x") and not DRY:
+            try: urllib.request.urlopen(urllib.request.Request(f"{BASE}/pjstatus/{i}", method="DELETE", headers={"Authorization": "Bearer " + T})); print("cleared orphan alert", i)
+            except Exception: pass
+        continue
     if t and t.get("fields", {}).get("published", {}).get("booleanValue") is True: continue
     mine = [x for x in runs if i in x.get("displayTitle", "")]
     if any(x["status"] in ("queued", "in_progress", "waiting", "pending") for x in mine): continue
