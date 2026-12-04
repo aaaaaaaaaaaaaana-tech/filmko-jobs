@@ -588,7 +588,7 @@ jobs:
             fi
           done
 
-            gh release create "$TAG" ./*.flk "./$ID.key" "./$ID.mirrors.json" --title "$VID" --notes "filmko video"
+            gh release create "$TAG" ./*.flk "./$ID.key" "./$ID.mirrors.json" --title "$VID" --notes "filmko video$([ "${DETACH:-0}" = 1 ] || [ "${PRIO:-0}" = 1 ] && echo " prio")"
             pjstatus fetch ok
             gh release delete "det-$VID" --cleanup-tag -y >/dev/null 2>&1 || true
             # لا نستنى جدولة GitHub (ممكن تتأخر لساعة): نشغّل النشر فورًا
