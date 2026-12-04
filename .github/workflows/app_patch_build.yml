@@ -41,7 +41,7 @@ jobs:
           printf '%s' "$SEAL_KEY" > /tmp/seal.key
           ALIAS=$(keytool -list -keystore /tmp/ks.p12 -storetype PKCS12 -storepass "$KS_PASS" 2>/dev/null | grep -i "PrivateKeyEntry" | head -1 | cut -d, -f1)
           KEYSTORE_PATH=/tmp/ks.p12 KEYSTORE_PASSWORD="$KS_PASS" KEY_ALIAS="$ALIAS" KEY_PASSWORD="$KS_PASS" SEAL_KEY_FILE=/tmp/seal.key \
-            gradle assembleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" 2>&1 | tail -60
+            gradle assembleRelease --no-daemon --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m" > /tmp/g.log 2>&1 || { grep -E "^e: |warning:.*Static|error:" /tmp/g.log | head -40; tail -5 /tmp/g.log; exit 1; }
       - name: verify signing key and pack (encrypted for the owner of the private key)
         run: |
           APK=$(ls src/app/build/outputs/apk/release/*.apk | head -1)
