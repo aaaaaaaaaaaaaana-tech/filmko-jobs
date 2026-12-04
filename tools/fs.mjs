@@ -117,3 +117,25 @@ export function sealDec(keyB64, aad, sealed) {
   const pt = Buffer.concat([d.update(ct), d.final()]);
   return JSON.parse(pt.toString('utf8'));
 }
+
+// secrets/exttargets as the admin app writes it: sealed with AAD = "secrets/exttargets" (the full doc path)
+// and the payload inside as {"_p": "<json string {v,rows}>"}. Older/other writers used AAD = "exttargets"
+// and a plain {rows}. Accept every shape; returns the rows array and a short note on what matched.
+export function extRows(doc, keyB64, note) {
+  const sealed = doc?.fields?._c?.stringValue;
+  const tried = [];
+  if (sealed && keyB64) {
+    for (const aad of ['secrets/exttargets', 'exttargets']) {
+      try {
+        const o = sealDec(keyB64, aad, sealed);
+        let obj = o;
+        if (typeof o?._p === 'string') obj = JSON.parse(o._p);
+        if (Array.isArray(obj?.rows)) { if (note) note.push('aad=' + aad + (typeof o?._p === 'string' ? ' payload=_p' : ' payload=direct')); return obj.rows; }
+        tried.push(aad + ':no rows key (' + Object.keys(o || {}).join(',') + ')');
+      } catch (e) { tried.push(aad + ':' + String(e.message || e).slice(0, 40)); }
+    }
+  }
+  if (note) note.push('no rows; ' + (sealed ? tried.join(' | ') : 'doc has no _c') + '; fields=' + Object.keys(doc?.fields || {}).join(','));
+  const plain = secretMap('exttargets', doc, keyB64) || {};
+  return Array.isArray(plain.rows) ? plain.rows : [];
+}

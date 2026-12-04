@@ -1,6 +1,6 @@
 // tools/gh_fleet.mjs - extra GitHub accounts from the admin app's upload tab (secrets/exttargets).
 // Prints one line per enabled github row:  owner/repo|token   (the caller masks the token before use).
-import { fsToken, fsClient, secretMap } from './fs.mjs';
+import { fsToken, fsClient, extRows } from './fs.mjs';
 
 const sa = process.env.FIREBASE_SA, key = process.env.SEAL_KEY;
 if (!sa || !key) process.exit(0);
@@ -9,8 +9,7 @@ try {
   const db = fsClient(token, project);
   const doc = await db.getDoc('secrets/exttargets');
   if (!doc) process.exit(0);
-  const obj = secretMap('exttargets', doc, key) || {};
-  const rows = Array.isArray(obj.rows) ? obj.rows : [];
+  const rows = extRows(doc, key);
   const seen = new Set(), out = [];
   for (const r of rows) {
     if (String(r.provider || '').toLowerCase() !== 'github') continue;

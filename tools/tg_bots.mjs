@@ -4,7 +4,7 @@
 //   telegram|<name>|<token,token,...>|<chat id>
 // The adapter turns every token into its own 20-docs-a-minute bucket and upload stream, so adding a
 // bot in the app adds a lane here with no secret edit and no code change.
-import { fsToken, fsClient, secretMap } from './fs.mjs';
+import { fsToken, fsClient, extRows } from './fs.mjs';
 
 const sa = process.env.FIREBASE_SA, key = process.env.SEAL_KEY;
 if (!sa || !key) process.exit(0);
@@ -13,8 +13,7 @@ try {
   const db = fsClient(token, project);
   const doc = await db.getDoc('secrets/exttargets');
   if (!doc) process.exit(0);
-  const obj = secretMap('exttargets', doc, key) || {};
-  const rows = Array.isArray(obj.rows) ? obj.rows : [];
+  const rows = extRows(doc, key);
   const out = [];
   for (const r of rows) {
     if (String(r.provider || '').toLowerCase() !== 'telegram') continue;
