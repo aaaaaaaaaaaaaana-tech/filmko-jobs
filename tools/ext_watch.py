@@ -60,7 +60,14 @@ def main():
             f = pd.get("fields", {}); item = pd["name"].split("/")[-1]
             if f.get("stage", {}).get("stringValue") != "fetch" or f.get("state", {}).get("stringValue") != "ok": continue
             jid = f.get("jobId", {}).get("stringValue", "")
-            if not jid: continue
+            if not jid:
+                # حلقة مسلسل جاية من الحارس مباشرة: مفيش pqueue job، فمستند الحلقة نفسه هو اللي بنيبه من الـid
+                # (من غير ده الحلقة بتخلص fetch ومحدش بينشرها فما بتظهرش في التطبيق)
+                m = re.match(r"^(ak[a-z0-9]{10})(s[0-9]{2}e[0-9]{3})$", item)
+                if m:
+                    work.setdefault(item, (m.group(1), "titles/%s/episodes/%s" % (m.group(1), m.group(2))))
+                    server_items.add(item)
+                continue
             jd = fs(base + "/pqueue/" + jid, t)
             jf = jd.get("fields", {}) if jd else {}
             if jf.get("owner", {}).get("stringValue") != "server": continue
