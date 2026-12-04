@@ -1040,9 +1040,17 @@ def main():
                 lastNote=("اختار العمل الصح من الكروت" if cards else "مالقيتش على TMDb: %s" % req))
         return 0
 
-    if MODE == "name" or (name_on and req and (c.get("nameState") in (None, "", "queued"))):
+    def _confirmed():
+        try:
+            return str(c.get("nameState")) == "queued" and int(c.get("nameTmdb") or 0) > 0
+        except Exception:
+            return False
+    if MODE == "name" or (name_on and req and _confirmed()):
         if not req:
             log("مفيش طلب بالاسم")
+            return 0
+        if not _confirmed():
+            log("بالاسم: مفيش تنزيل قبل ما تأكد الكارت — الحالة:", c.get("nameState"), "— مستني اختيارك")
             return 0
         log("حارس بالاسم:", req)
         global NAME_TID
@@ -1116,7 +1124,7 @@ def main():
     if not on:
         log("الحارس واقف")
         return 0
-    if PRIO == 0 and name_on and (c.get("nameState") in ("queued", "running") or (c.get("nameReq") or "").strip() and c.get("nameState") in (None, "", "queued")):
+    if PRIO == 0 and name_on and (c.get("nameState") in ("queued", "running") or False):
         log("فيه طلب بالاسم شغال — الحارس التلقائي بيسيب المكنات له")
         return 0
     if not preflight(c):
