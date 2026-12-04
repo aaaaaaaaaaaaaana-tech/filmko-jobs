@@ -327,31 +327,53 @@ jobs:
                 return 1
               }
               echo "T_SEG_DISPATCH $(date -u +%H:%M:%S) slices=$NSEG len=$SL q=$SEGQ"
+              seg_try=(); seg_dt=(); for ((si=0; si<NSEG; si++)); do seg_try[$si]=0; seg_dt[$si]=0; done
               disp=0
               if [ "$SKIP_DISP" = 1 ]; then disp=$NSEG; echo "resume: skipping slice dispatch, all slices already done"
-              else for ((si=0; si<NSEG; si++)); do disp_slice "$si" && disp=$((disp+1)) || echo "slice $si dispatch failed everywhere"; done; fi
+              else for ((si=0; si<NSEG; si++)); do if disp_slice "$si"; then disp=$((disp+1)); seg_dt[$si]=$(date +%s); else echo "slice $si dispatch failed everywhere"; fi; done; fi
               segok=0
               seg_dispatch() { disp_slice "$1" "$(( ${SLICE_ACC[$1]:-0} + 1 ))"; }
               if [ "$disp" -eq "$NSEG" ]; then
-                # failover: a slice that dies is re-dispatched on a free runner instead of killing the film;
-                # finished slices are never redone (their done-<i>.txt stays in the part release).
-                for attempt in 1 2 3; do
-                  w0=$(date +%s)
-                  while [ $(( $(date +%s) - w0 )) -lt 3000 ]; do
-                    nd="$(assets_all | grep -cE '^done-[0-9]+\.txt$' || true)"
-                    [ "${nd:-0}" -ge "$NSEG" ] && { segok=1; break; }
-                    fl=0; for i in "${LIVE[@]}"; do ghx "$i" run list -R "${FLEET_R[$i]}" -w encode_seg.yml -L 40 --json displayTitle,conclusion -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|.conclusion' 2>/dev/null | grep -qx failure && fl=1; done
-                    if [ "$fl" = 1 ]; then echo "a slice run failed"; break; fi
-                    sleep 15
-                  done
-                  [ "$segok" = 1 ] && break
-                  miss=()
+                # failover: a slice that dies or hangs is re-dispatched on another account instead of
+                # killing the film; finished slices are never redone (done-<i>.txt stays in the part release).
+                # A slice is re-dispatched only when it has no run at all, its newest run ended without a
+                # done file, or that run has been running longer than SLOW seconds (a hung runner).
+                SLOW=$(( SL * 2 )); [ "$SLOW" -lt 360 ] && SLOW=360
+                GAP=45; MAXTRY=4
+                w0=$(date +%s)
+                while [ $(( $(date +%s) - w0 )) -lt 3000 ]; do
                   have="$(assets_all)"
-                  for ((si=0; si<NSEG; si++)); do printf '%s\n' "$have" | grep -qx "done-$si.txt" || miss+=("$si"); done
-                  [ "${#miss[@]}" -eq 0 ] && { segok=1; break; }
-                  echo "slice failover: ${#miss[@]} slice(s) missing, re-dispatching (attempt $attempt): ${miss[*]}"
-                  for si in "${miss[@]}"; do seg_dispatch "$si" && echo "  slice $si re-dispatched" || echo "  slice $si re-dispatch failed"; done
-                  sleep 20
+                  nd="$(printf '%s\n' "$have" | grep -cE '^done-[0-9]+\.txt$' || true)"; case "$nd" in ''|*[!0-9]*) nd=0 ;; esac
+                  [ "$nd" -ge "$NSEG" ] && { segok=1; break; }
+                  now=$(date +%s)
+                  RUNS=""
+                  for i in "${LIVE[@]}"; do
+                    RUNS+="$(ghx "$i" run list -R "${FLEET_R[$i]}" -w encode_seg.yml -L 60 --json databaseId,displayTitle,status,createdAt -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|"\(.displayTitle|split(" ")|last) \(.status) \(.createdAt) \(.databaseId)"' 2>/dev/null || true)"$'\n'
+                  done
+                  for ((si=0; si<NSEG; si++)); do
+                    printf '%s\n' "$have" | grep -qx "done-$si.txt" && continue
+                    [ "${seg_try[$si]:-0}" -ge "$MAXTRY" ] && continue
+                    [ $(( now - ${seg_dt[$si]:-0} )) -lt "$GAP" ] && continue
+                    info="$(printf '%s\n' "$RUNS" | awk -v k="$si" 'NF && $1==k' | sort -k3 | tail -1)"
+                    st=""; rid=""
+                    if [ -n "$info" ]; then
+                      st="$(printf '%s' "$info" | awk '{print $2}')"
+                      ca="$(printf '%s' "$info" | awk '{print $3}')"
+                      rid="$(printf '%s' "$info" | awk '{print $4}')"
+                    fi
+                    case "$st" in
+                      in_progress|queued|pending|requested|waiting)
+                        cae="$(date -u -d "$ca" +%s 2>/dev/null || echo "$now")"
+                        [ $(( now - cae )) -lt "$SLOW" ] && continue
+                        echo "slice $si: run $rid stuck $(( now - cae ))s (>${SLOW}s), cancelling it"
+                        for i in "${LIVE[@]}"; do ghx "$i" run cancel "$rid" -R "${FLEET_R[$i]}" >/dev/null 2>&1 || true; done
+                        ;;
+                    esac
+                    seg_try[$si]=$(( ${seg_try[$si]:-0} + 1 )); seg_dt[$si]=$now
+                    if seg_dispatch "$si"; then echo "slice $si re-dispatched (try ${seg_try[$si]}, was ${st:-no run})"
+                    else echo "slice $si re-dispatch failed everywhere (try ${seg_try[$si]})"; fi
+                  done
+                  sleep 15
                 done
               fi
               if [ "$segok" = 1 ]; then
