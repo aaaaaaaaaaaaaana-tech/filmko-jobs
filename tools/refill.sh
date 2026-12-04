@@ -7,7 +7,7 @@ set -u
 REPO="${REPO:?}"; CAPF=6
 ids="$( { gh release list -R "$REPO" -L 100 --json tagName,createdAt -q '.[]|select(.tagName|test("^(det|v)-"))|select(.tagName|startswith("det-") or (.createdAt > "'"$(date -u -d '-120 min' +%Y-%m-%dT%H:%M:%SZ)"'"))|.tagName' 2>/dev/null | sed -E 's/^(det|v)-//'
           gh run list -R "$REPO" -w fetch.yml -L 40 --json status,displayTitle -q '.[]|select(.status!="completed")|.displayTitle' 2>/dev/null | awk '{print $2}'
-          gh run list -R "$REPO" -w publish_ext.yml -L 40 --json status,displayTitle -q '.[]|select(.status!="completed")|.displayTitle' 2>/dev/null | awk '{print $2}'; } | grep -E '^ak[0-9a-f]+$' | sort -u)"
+          gh run list -R "$REPO" -w publish_ext.yml -L 40 --json status,displayTitle -q '.[]|select(.status!="completed")|.displayTitle' 2>/dev/null | awk '{print $2}'; } | sed -E 's/s[0-9]+e[0-9]+$//' | grep -E '^ak[0-9a-f]+$' | sort -u)"
 n="$(printf '%s\n' "$ids" | grep -c . || true)"
 echo "films in flight: $n ($(printf '%s' "$ids" | tr '\n' ' '))"
 [ "$n" -ge "$CAPF" ] && { echo "full"; exit 0; }
