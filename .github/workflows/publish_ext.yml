@@ -76,3 +76,6 @@ jobs:
           set -u
           . tools/selfheal.sh
           selfheal_on_fail publish_ext.yml
+      - name: wake ext-watch (starts any publish deferred by the concurrency cap)
+        if: always()
+        run: gh workflow run ext_watch.yml -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
