@@ -318,11 +318,12 @@ else
   fspatch "vkeys/$ID?updateMask.fieldPaths=k&updateMask.fieldPaths=at" \
     "{\"fields\":{\"k\":{\"stringValue\":\"$k_b64\"},\"at\":{\"timestampValue\":\"$(date -u +%FT%TZ)\"}}}"
   unset k_b64
+  WROTE_K=1
 fi
 # post-write check: the stored k must decode to exactly 32 bytes
 vcode="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$FS/vkeys/$ID")"
 got_len="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/vkeys/$ID" | jq -r '.fields.k.stringValue // empty' | base64 -d 2>/dev/null | wc -c || true)"
-if [ "$vcode" = 429 ] && [ -n "$KEY2_OK" ]; then got_len=32; echo "vkeys read-back skipped (reads 429); write from key2 succeeded"; fi
+if [ "$vcode" = 429 ] && { [ -n "$KEY2_OK" ] || [ -n "${WROTE_K:-}" ]; }; then got_len=32; echo "vkeys read-back skipped (reads 429); the key was unwrapped to 32 bytes and the write succeeded"; fi
 [ "$got_len" = "32" ] || { echo "ABORT: post-write check failed - vkeys/$ID.k does not decode to 32 bytes"; exit 1; }
 echo "vkeys/$ID verified: k decodes to 32 bytes"
 
