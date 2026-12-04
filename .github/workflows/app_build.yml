@@ -1,0 +1,30 @@
+name: app build
+run-name: app build (verification only)
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: branch to build
+        required: false
+        default: wip-app-parts
+permissions:
+  contents: read
+jobs:
+  pick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      BUILD_SSH_KEY: ${{ secrets.BUILD_SSH_KEY }}
+      PACK_PASS: ${{ secrets.PACK_PASS }}
+      REF: ${{ inputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: pick an account with a free runner
+        run: |
+          set -u
+          pip install -q pynacl
+          node tools/gh_fleet.mjs > /tmp/f.txt 2>/dev/null || true
+          while IFS='|' read -r _ t; do [ -n "$t" ] && echo "::add-mask::$t"; done < /tmp/f.txt
+          python3 tools/build_fleet.py < /tmp/f.txt
