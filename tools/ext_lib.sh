@@ -381,7 +381,7 @@ PY
       mkdir -p "$tmpd/r"
       # N concurrent upload streams (TG_STREAMS, default 4) even with one bot: the 17 minute per film was one sequential
       # stream (each part waits for the previous); the per-bot 20/min bucket is shared by dividing the window cap
-      local ns="${TG_STREAMS:-$((20 * nb))}"; [ "$ns" -le 10000 ] || ns=10000; [ "$ns" -ge "$nb" ] || ns="$nb"; [ "$ns" -le "$total" ] || ns="$total"
+      local ns="${TG_STREAMS:-$((20 * nb))}"; [ "$ns" -le 100000 ] || ns=100000; [ "$ns" -ge "$nb" ] || ns="$nb"; [ "$ns" -le "$total" ] || ns="$total"
       export TG_WIN_MAX=$(( 18 * nb / ns )); [ "$TG_WIN_MAX" -ge 1 ] || TG_WIN_MAX=1
       for ((b = 0; b < ns; b++)); do
         (
