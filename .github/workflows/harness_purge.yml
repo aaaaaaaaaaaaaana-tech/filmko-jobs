@@ -1,0 +1,13 @@
+name: harness purge
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: node tools/harness_purge.mjs
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
