@@ -39,7 +39,7 @@ jobs:
             [ "${fr,,}" = "${MAIN,,}" ] && continue
             c="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/workflows/encode_seg.yml")"
             [ "$c" = 200 ] && { R+=("$fr"); T+=("$ft"); }
-          done < <(node tools/gh_fleet.mjs 2>/dev/null || true)
+          done < <(for try in 1 2 3; do o="$(node tools/gh_fleet.mjs 2>/dev/null || true)"; [ -n "$o" ] && { printf '%s\n' "$o"; break; }; sleep 3; done)
           echo "accounts: ${#R[@]}"
           ghx() { local i="$1"; shift; GH_TOKEN="${T[$i]}" gh "$@"; }
           declare -A TRY LASTD RES
@@ -64,9 +64,11 @@ jobs:
                 url="$(printf '%s' "$pl" | jq -r '.u // ""' 2>/dev/null)"; srcs="$(printf '%s' "$pl" | jq -r '.s // ""' 2>/dev/null)"; ref="$(printf '%s' "$pl" | jq -r '.r // ""' 2>/dev/null)"
                 { printf '%s\n' "$url"; printf '%s\n' "$srcs"; printf '%s\n' "$ref"; } | while IFS= read -r m; do [ -n "$m" ] && echo "::add-mask::$m"; done
               fi
+              nacc="$(jq -r '.nacc // 1' "/tmp/d-$vid.json")"
+              if [ "${#R[@]}" -lt "$nacc" ] && [ $(( now - dts )) -lt 1800 ]; then echo "$TAG: only ${#R[@]} of $nacc accounts reachable, skipping this pass (no re-dispatch on partial data)"; continue; fi
               have="$(for i in "${!R[@]}"; do ghx "$i" release view "part-$vid" -R "${R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u)"
               nd="$(printf '%s\n' "$have" | grep -cE '^done-[0-9]+\.txt$' || true)"; case "$nd" in ''|*[!0-9]*) nd=0 ;; esac
-              echo "dbg $TAG accounts=${#R[@]} have_lines=$(printf '%s\n' "$have" | grep -c .) nd=$nd nseg=$nseg"
+              echo "chk $TAG accounts=${#R[@]} have_lines=$(printf '%s\n' "$have" | grep -c .) nd=$nd nseg=$nseg"
               if [ "$nd" -ge "$nseg" ]; then
                 act="$(gh run list -w fetch.yml -L 50 --json displayTitle,status -q '[.[]|select(.displayTitle=="fetch '"$vid"'" and .status!="completed")]|length' 2>/dev/null || echo 0)"
                 if [ "${act:-0}" = 0 ] && [ $(( now - ${LASTD[$vid]:-0} )) -gt 300 ]; then
