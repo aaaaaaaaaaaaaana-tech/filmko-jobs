@@ -324,5 +324,6 @@ if [ -n "${MIRROR_REPOS:-}" ]; then
     echo "mirror $mr cleaned"
   done <<< "$MIRROR_REPOS"
 fi
+node tools/warm_heads.mjs "$ID" 2>&1 | tail -2 || echo "warm skipped (the 6-hourly warm_heads run will do it)"
 pjstatus done ok
 echo "done: $ID moved off GitHub to ${verified_targets[*]}"
