@@ -36,6 +36,16 @@ try {
       out.push(`${repo}|${tok}`);
     }
   } catch {}
+  // one GitHub account has one runner quota: keep a single repo per owner, and none for the main repo's owner
+  const mainOwner = String(process.env.GITHUB_REPOSITORY || '').split('/')[0].toLowerCase();
+  const owners = new Set(mainOwner ? [mainOwner] : []);
+  const uniq = [];
+  for (const line of out) {
+    const o = line.split('/')[0].toLowerCase();
+    if (owners.has(o)) { if (!(mainOwner && o === mainOwner && line.toLowerCase().startsWith(String(process.env.GITHUB_REPOSITORY).toLowerCase() + '|'))) continue; uniq.push(line); continue; }
+    owners.add(o); uniq.push(line);
+  }
+  out.length = 0; out.push(...uniq);
   process.stdout.write(out.join('\n') + (out.length ? '\n' : ''));
 } catch (e) {
   process.exit(0);
