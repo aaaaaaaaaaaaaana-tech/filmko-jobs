@@ -1,8 +1,8 @@
 {
- "freed_total": 0,
- "deleted_total": 0,
- "last": "2026-12-04T04:39:46.565067+00:00",
- "last_deleted": 0,
+ "freed_total": 5042852699,
+ "deleted_total": 4,
+ "last": "2026-12-04T04:41:34.289983+00:00",
+ "last_deleted": 4,
  "last_deferred": 0,
- "last_freed": 0
+ "last_freed": 5042852699
 }
