@@ -1067,7 +1067,13 @@ def main():
             log("بيانات TMDb المؤكدة:", cm.get("name"), cm.get("year"))
         cfg_set(nameState="running")
         found = 0
+        want_year = str((cm.get("year") if NAME_TID else "") or "").strip()[:4]
+        want_kind = "series" if str(c.get("nameKind")) == "series" else "movie"
+        fallback = None
+        taken = False
         for sec in ("am", "fm", "as", "fs"):
+            if (sec in ("as", "fs")) != (want_kind == "series"):
+                continue    # الكارت المؤكد نوعه معروف: فيلم يدور في أقسام الأفلام، مسلسل في المسلسلات
             if sec not in SEC:
                 log("  تخطّيت", {"am": "أفلام عربي", "fm": "أفلام أجنبي", "as": "مسلسلات عربي", "fs": "مسلسلات أجنبي"}[sec], "— المسلسلات لسه مقفولة في الكود")
                 continue
@@ -1078,13 +1084,23 @@ def main():
             for u in ids[:60]:
                 info = item_info(u)
                 if info and any(norm(a) in norm(info["title"]) for a in alts if norm(a)):
-                    r = take(info, sec)
-                    found += 1
-                    if r in ("new", "dup"):
+                    if not want_year or str(info.get("year") or "")[:4] == want_year:
+                        log("  مطابقة بالسنة:", info["title"], info.get("year"), "—", SEC_AR[sec])
+                        r = take(info, sec)
+                        found += 1
+                        taken = True
                         break
+                    if fallback is None:
+                        fallback = (info, sec)
                 time.sleep(0.5)
-            if found:
+            if taken:
                 break
+        if not taken and fallback:
+            info, sec = fallback
+            log("  مفيش نسخة بنفس السنة (%s) — أخدت أقرب اسم: %s سنة %s من %s (%s). راجعها لو غلط" % (
+                want_year, info["title"], info.get("year") or "؟", SEC_AR[sec], info["url"].split("/")[2]))
+            take(info, sec)
+            found += 1
         cfg_set(nameState="done" if found else "failed",
                 lastNote=("الاسم: %s" % req) if found else ("مالقيتش: %s" % req))
         log("خلص وضع الاسم، نتائج:", found)
