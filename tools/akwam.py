@@ -1257,8 +1257,8 @@ def main():
         log("خلص وضع الاسم، نتائج:", found)
         return 0
 
-    if MODE == "old" or (old_on and MODE == "auto"):
-        log("حارس القديم")
+    def run_old(cap):
+        log("حارس القديم (حد %d أعمال جديدة)" % cap)
         total_new = 0
         pages = c.get("oldPages") or {}
         for sec in SEC:
@@ -1268,7 +1268,7 @@ def main():
             ids, last = listing(base, sec, p)
             log(" ", SEC_AR[sec], "صفحة", p, "من", last, "—", len(ids), "عمل")
             for u in ids:
-                if total_new >= MAX_ITEMS:
+                if total_new >= cap:
                     break
                 try:
                     info = item_info(u)
@@ -1279,7 +1279,7 @@ def main():
                 except Exception as e:
                     log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
                 time.sleep(0.5)
-            if total_new >= MAX_ITEMS:
+            if total_new >= cap:
                 break
             pages[sec] = (p % max(last, 1)) + 1
         cfg_set(oldPages=json.dumps(pages), oldDone=int(c.get("oldDone") or 0) + total_new,
@@ -1287,6 +1287,11 @@ def main():
                 lastAdded=total_new)
         log("خلص القديم، جديد:", total_new)
         return 0
+
+    if MODE == "old":
+        return run_old(min(MAX_ITEMS, 3))
+    if MODE == "auto" and old_on and not on:
+        return run_old(3)
 
     if not on:
         log("الحارس واقف")
@@ -1362,6 +1367,8 @@ def main():
     cfg_set(lastAt=int(time.time() * 1000), lastSeen=seen, lastAdded=total_new,
             lastNote="" if total_new else "مفيش جديد", health=int(time.time() * 1000))
     log("خلص، شاف %d وضاف %d" % (seen, total_new))
+    if MODE == "auto" and old_on and total_new < CAP:
+        return run_old(CAP - total_new)    # القديم بيكمل في نفس الدورة بالباقي من الحد (نفس take والـclaims: مفيش تكرار)
     return 0
 
 
