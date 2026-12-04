@@ -1,4 +1,4 @@
-# filmko-wf: 71
+# filmko-wf: 72
 name: fetch
 run-name: fetch ${{ inputs.id }}
 on:
@@ -97,6 +97,19 @@ jobs:
           if [ -z "${DOC_PATH:-}" ] && [ -n "${DOC_PATH_IN:-}" ]; then DOC_PATH="$DOC_PATH_IN"; export DOC_PATH; fi
           [ -n "$URL" ] || { pjstatus fetch failed link_dead "مفيش لينك"; echo "no url"; exit 1; }
           printf '%s\n' "$URL" | _mask
+          # manual link upload (ids not made by a guard): stop if the work is already published, and say so in the Log tab
+          if [ -z "${DOC_PATH:-}" ] && ! printf '%s' "$VID" | grep -q '^ak'; then
+            if _pjs_token; then
+              export PJS_TOK="$_PJS_TOK" PJS_PROJECT="$PJS_PROJECT"
+              if python3 tools/dupcheck.py "$URL" "$VID" >/dev/null 2>&1; then :; else
+                if [ "$?" = "10" ]; then
+                  pjstatus dup ok dup_skipped "موجود عندك — اتخطى التنزيل"
+                  echo "already in the library - download skipped"
+                  exit 0
+                fi
+              fi
+            fi
+          fi
           pjstatus fetch running
           TAG="v-$VID"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "already published"; exit 0; fi
