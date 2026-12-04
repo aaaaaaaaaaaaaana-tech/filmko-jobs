@@ -137,7 +137,7 @@ def main():
     except Exception as e:
         print("app-jobs scan skipped (hub/pjobs):", e)
     print("candidates:", sorted(work))
-    runs = json.loads(gh("run", "list", "-R", REPO, "-w", "publish_ext.yml", "-L", "100", "--json", "displayTitle,status,conclusion").stdout or "[]")
+    runs = json.loads(gh("run", "list", "-R", REPO, "-w", "publish_ext.yml", "-L", "100", "--json", "displayTitle,status,conclusion,createdAt").stdout or "[]")
     PUB_CAP = 4  # max concurrent publish-ext runs (queued+running) so they never take all jobs slots
     ready = []
     _live = [r for r in runs if r["status"] in ("queued", "in_progress", "waiting", "pending")]
@@ -154,7 +154,7 @@ def main():
         if age < MIN_AGE_MIN and vid not in server_items: print(vid, f"skip: release {age:.0f} min old (< {MIN_AGE_MIN})"); continue
         mine = [r for r in runs if vid in r.get("displayTitle", "")]
         if any(r["status"] in ("queued", "in_progress", "waiting", "pending") for r in mine): print(vid, "skip: run in progress"); continue
-        if sum(1 for r in mine if r.get("conclusion") == "failure") >= 3: print(vid, "skip: 3 failed runs, needs a human"); continue
+        if sum(1 for r in mine if r.get("conclusion") == "failure" and (time.time() - __import__("calendar").timegm(time.strptime(r.get("createdAt", "1970-01-01T00:00:00Z"), "%Y-%m-%dT%H:%M:%SZ"))) < 7200) >= 3: print(vid, "skip: 3 failed runs in the last 2h, retried automatically later"); continue
         cmd = ["workflow", "run", "publish_ext.yml", "-R", REPO, "-f", f"id={vid}", "-f", f"title_id={tid}", "-f", "dry_run=false", "-f", "min_copies=1"]
         if path: cmd += ["-f", f"doc_path={path}"]
         ready.append((-1 if "prio" in (json.loads(rel.stdout).get("body") or "") else (1 if path else (0 if age < 300 else 2)), age, vid, cmd))
