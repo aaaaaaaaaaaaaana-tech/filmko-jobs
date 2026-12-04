@@ -38,6 +38,11 @@ jobs:
             OWN=$(GH_TOKEN="$t" gh api user -q .login 2>/dev/null) || { echo "invalid token"; continue; }
             R="$OWN/filmko-pipeline"
             GH_TOKEN="$t" gh api "repos/$R" -q .full_name >/dev/null 2>&1 || GH_TOKEN="$t" gh repo create "$R" --public >/dev/null || { echo "create failed $OWN"; continue; }
+            # empty repo (new account): push the whole code tree once so fetch/seg_watch/publish_ext exist there
+            if GH_TOKEN="$t" gh api "repos/$R/commits?per_page=1" 2>&1 | grep -qi "empty"; then
+              git config user.email a@b.c; git config user.name sync
+              git push -q --force "https://x:${t}@github.com/$R" HEAD:main && echo "tree pushed to $OWN" || echo "tree push failed $OWN"
+            fi
             sha="$(GH_TOKEN="$t" gh api "repos/$R/contents/.github/workflows/publish_remote.yml" -q .sha 2>/dev/null || true)"
             args=(-f message="publish remote" -f content="$b64"); [ -n "$sha" ] && args+=(-f sha="$sha")
             GH_TOKEN="$t" gh api -X PUT "repos/$R/contents/.github/workflows/publish_remote.yml" "${args[@]}" -q .commit.sha >/dev/null || { echo "push failed $OWN"; continue; }
