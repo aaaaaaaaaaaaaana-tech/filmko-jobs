@@ -22,6 +22,8 @@ jobs:
     timeout-minutes: 58
     env:
       GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      GH_RD1: ${{ secrets.GH_RD1 }}
+      GH_RD2: ${{ secrets.GH_RD2 }}
       ONCE: ${{ inputs.once }}
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
@@ -32,6 +34,15 @@ jobs:
           set +e
           set -u
           MAIN="$GITHUB_REPOSITORY"
+          # reads rotate over the read-only tokens of the other accounts (public repo); writes and any rate-limited read use GH_TOKEN
+          RDT=(); [ -n "${GH_RD1:-}" ] && RDT+=("$GH_RD1"); [ -n "${GH_RD2:-}" ] && RDT+=("$GH_RD2"); RDI=0; MAINTOK="$GH_TOKEN"
+          gh() {
+            if [ "${#RDT[@]}" -gt 0 ] && [ "${GH_TOKEN:-}" = "$MAINTOK" ] && { [ "${1:-} ${2:-}" = "release view" ] || [ "${1:-} ${2:-}" = "release list" ] || [ "${1:-} ${2:-}" = "run list" ] || [ "${1:-} ${2:-}" = "release download" ]; }; then
+              RDI=$((RDI+1)); local o; o="$(GH_TOKEN="${RDT[$((RDI % ${#RDT[@]}))]}" command gh "$@" 2>/tmp/gherr)"; local rc=$?
+              if [ $rc -eq 0 ] || ! grep -qi "rate limit" /tmp/gherr; then printf '%s' "$o"; [ -n "$o" ] && echo; return $rc; fi
+            fi
+            command gh "$@"
+          }
           R=("$MAIN"); T=("$GH_TOKEN")
           while IFS='|' read -r fr ft; do
             [ -n "$ft" ] || continue

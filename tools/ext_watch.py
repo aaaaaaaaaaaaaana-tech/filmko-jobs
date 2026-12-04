@@ -32,7 +32,16 @@ def ids_of(doc):
         m = RX.search(s)
         if m: found.add(m.group(1))
     return found
+_RD = [t for t in (os.environ.get("GH_RD1", ""), os.environ.get("GH_RD2", "")) if t]
+_RDN = [0]
 def gh(*a):
+    # reads (release/run/api GET) go round-robin over the read-only tokens of the other accounts; writes and fallbacks use GH_TOKEN
+    if _RD and len(a) >= 2 and (a[0], a[1]) in (("release", "view"), ("release", "list"), ("run", "list"), ("run", "view"), ("release", "download")) :
+        _RDN[0] += 1
+        env = dict(os.environ, GH_TOKEN=_RD[_RDN[0] % len(_RD)])
+        r = subprocess.run(["gh", *a], capture_output=True, text=True, env=env)
+        if r.returncode == 0 or "rate limit" not in (r.stderr or "").lower():
+            return r
     return subprocess.run(["gh", *a], capture_output=True, text=True)
 def main():
     t, pid = sa_token()
