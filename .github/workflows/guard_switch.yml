@@ -1,9 +1,9 @@
 name: guard switch
-run-name: guard switch on=${{ inputs.on }} old=${{ inputs.oldOn }} name=${{ inputs.nameOn }}
+run-name: guard switch auto=${{ inputs.autoOn }} old=${{ inputs.oldOn }} name=${{ inputs.nameOn }}
 on:
   workflow_dispatch:
     inputs:
-      on: { required: false, default: "1" }
+      autoOn: { required: false, default: "1" }
       oldOn: { required: false, default: "0" }
       nameOn: { required: false, default: "1" }
 jobs:
@@ -15,7 +15,7 @@ jobs:
       - name: write config/akwam switches
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
-          V_ON: ${{ inputs.on }}
+          V_ON: ${{ inputs.autoOn }}
           V_OLD: ${{ inputs.oldOn }}
           V_NAME: ${{ inputs.nameOn }}
         run: |
