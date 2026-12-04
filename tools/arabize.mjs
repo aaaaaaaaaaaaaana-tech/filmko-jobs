@@ -28,7 +28,7 @@ let changed = 0;
 for (const id of list) {
   const cur = await fs.getDoc('titles/' + id); if (!cur) continue;
   const sealed = cur.fields?._c?.stringValue; if (!sealed) continue;
-  const p = sealDec(process.env.SEAL_KEY, id, sealed); let ch = false;
+  const p = sealDec(process.env.SEAL_KEY, id, sealed); let ch = false; console.log('doc', id, '| keys:', Object.keys(p).join(','), '| genre:', p.genre, '| story:', String(p.story||'').slice(0, 90), '| castIds:', (p.castIds||[]).length);
   if (p.story && !AR.test(p.story)) { const a = await toAr(p.story); if (a && AR.test(a)) { p.story = a; ch = true; } }
   if (p.genre && hasLat(p.genre)) { const a = await toAr(p.genre); if (a && AR.test(a)) { p.genre = a.replace(/,/g, '،'); ch = true; } }
   if (ch) {
@@ -38,7 +38,9 @@ for (const id of list) {
   }
   for (const pid of (p.castIds || []).slice(0, 12)) {
     const a = await fs.getDoc('actors/' + pid); const bio = a?.fields?.bio?.stringValue;
-    if (bio && !AR.test(bio)) { const t = await toAr(bio); if (t && AR.test(t)) await fs.patchDoc('actors/' + pid, { bio: sv(t.slice(0, 1500)) }, ['bio']); }
+    const place = a?.fields?.place?.stringValue;
+    if (bio && !AR.test(bio)) { const t = await toAr(bio); if (t && AR.test(t)) { await fs.patchDoc('actors/' + pid, { bio: sv(t.slice(0, 1500)) }, ['bio']); console.log('actor bio ar', pid); } }
+    if (place && !AR.test(place)) { const t = await toAr(place); if (t && AR.test(t)) { await fs.patchDoc('actors/' + pid, { place: sv(t) }, ['place']); console.log('actor place ar', pid, t); } }
   }
 }
 console.log('titles checked', list.length, 'changed', changed);

@@ -395,6 +395,26 @@ def _pick_poster(imgs, langs):
     return ""
 
 
+def to_ar(text):
+    """Arabic text as is; otherwise automatic translation (free, no key). Returns the original if translation fails."""
+    t = (text or "").strip()
+    if not t or re.search(r"[\u0600-\u06FF]", t):
+        return text or ""
+    import urllib.parse as _up, urllib.request as _ur
+    out = ""
+    for ch in re.findall(r"[\s\S]{1,1200}(?:[.!?\n]|$)", t) or [t]:
+        ok = False
+        for _ in range(3):
+            try:
+                with _ur.urlopen("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=" + _up.quote(ch), timeout=20) as f:
+                    out += "".join(x[0] for x in json.loads(f.read().decode())[0]); ok = True; break
+            except Exception:
+                time.sleep(1.5)
+        if not ok:
+            return text
+    return out.strip()
+
+
 def tmdb_full(tid, kind):
     """بيانات كاملة للتطبيق. عربي: الاسم والبوستر والأبطال بالعربي. أجنبي: الاسم والبوستر بلغته، القصة بالعربي."""
     tvk = kind in ("series", "tv")
@@ -423,6 +443,7 @@ def tmdb_full(tid, kind):
     story = det.get("overview") or ""
     if not story:
         story = (_tm(base, language="en-US").get("overview") or "")
+    story = to_ar(story)
     crew = [c for c in ((det.get("credits") or {}).get("cast") or []) if c.get("name") and c.get("id")][:12]
     cast = [c["name"] for c in crew]
     cast_ids = [int(c["id"]) for c in crew]
@@ -519,6 +540,7 @@ def ensure_actors(meta):
             bio = pr.get("biography") or ""
             if not bio:
                 bio = _tm("/person/%s" % pid, language="en-US").get("biography") or ""
+            bio = to_ar(bio); pr["place_of_birth"] = to_ar(pr.get("place_of_birth") or "")
             photo = ("https://image.tmdb.org/t/p/w185" + pr["profile_path"]) if pr.get("profile_path") else ""
             doc = {"name": pr.get("name") or "", "photo": photo, "bio": bio[:1500], "birth": pr.get("birthday") or "",
                    "place": pr.get("place_of_birth") or "", "death": pr.get("deathday") or ""}
