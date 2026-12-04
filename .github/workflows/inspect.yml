@@ -26,6 +26,6 @@ jobs:
             echo "===== $p"
             curl -sS -H "Authorization: Bearer $_PJS_TOK" \
               "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/$p" \
-              | jq -c '.fields // .error.message' 2>/dev/null | head -c 6000
+              | jq -c '(.fields // .documents // .error.message)' 2>/dev/null | head -c 6000
             echo
           done
