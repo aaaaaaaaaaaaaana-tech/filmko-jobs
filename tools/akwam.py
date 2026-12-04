@@ -699,36 +699,94 @@ def series_episodes(url):
     return [found[k] for k in sorted(found)]
 
 
-def take_series(info, sec):
-    """مسلسل: مستند عمل مخفي (published=false) + مستند لكل حلقة + مهمة تنزيل لكل حلقة.
-    العمل مابيتنشرش غير لما كل حلقاته المعروفة تخلص وتتحقق."""
+def pick_best(info):
+    """أحسن لينك تحميل حقيقي من صفحة (فيلم أو حلقة): أكبر ملف بيفتح."""
+    dls = sorted(info.get("dls") or [], key=lambda d: -d["size_mb"])[:5]
+    best, size = None, 0
+    for d in dls:
+        l = direct_link(d["page"], info["url"])
+        if not l:
+            continue
+        ok, total, ctype = head_ok(l, referer=info["url"])
+        if ok and (total > size or (total == size and qrank(l) > (qrank(best["link"]) if best else -1))):
+            best, size = {"link": l, "q": qrank(l), "page": d["page"]}, total
+        time.sleep(1)
+    return best, size
+
+
+def find_series_doc(info, meta):
+    """نفس المسلسل بدون تكرار: (1) مفتاح المصدر (2) الاسم+السنة (3) TMDb id للموسم الجديد."""
+    src, ident = src_key(info.get("url", ""))
+    if ident:
+        prev = fs_get_fields(srckey_path(src, ident))
+        if prev.get("titleId"):
+            return str(prev["titleId"]), "srckey"
     k = cat_key(info["title"], info["year"], info["kind"])
-    item_id = "ak" + k[:10]
+    if fs_get_fields("catalog/" + k):
+        return "ak" + k[:10], "catalog"
+    tid = int(meta.get("tmdb") or 0) if meta else 0
+    if tid:
+        for doc_id, f in (fs_query("catalog") or []):
+            if str(f.get("kind")) == "series" and str(f.get("tmdb") or "") == str(tid):
+                return "ak" + doc_id[:10], "tmdb"
+    return "", ""
+
+
+def take_series(info, sec):
+    """مسلسل: مستند عمل واحد لكل مسلسل (published يتقلب مع أول حلقة) + مستند وتنزيل لكل حلقة جديدة بس.
+    التكرار ممنوع على 3 مستويات: مفتاح مصدر الحلقة، حلقة (موسم+رقم) موجودة، claim ذري."""
     eps = series_episodes(info["url"])
     if not eps:
         log("   ! مفيش حلقات مقروءة من صفحة المسلسل:", info["title"])
         return "none"
     meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
-    make_title(item_id, info, meta, sec)
-    n_ok = 0
+    item_id, how = find_series_doc(info, meta)
+    k = cat_key(info["title"], info["year"], info["kind"])
+    if item_id:
+        log("   = مسلسل موجود (%s): %s" % (how, item_id))
+    else:
+        item_id = "ak" + k[:10]
+        make_title(item_id, info, meta, sec)
+    ssrc, sident = src_key(info["url"])
+    if sident and not DRY:
+        fs_set(srckey_path(ssrc, sident), {"src": ssrc, "ident": sident, "titleId": item_id,
+                                            "name": info["title"], "at": int(time.time() * 1000)}, merge=False)
+    n_new = 0
     for e in eps:
-        ep_id = "%ss%02de%03d" % (item_id, e["season"], e["number"])
-        doc = "titles/%s/episodes/s%02de%03d" % (item_id, e["season"], e["number"])
+        sk = "s%02de%03d" % (e["season"], e["number"])
+        ep_id = "%s%s" % (item_id, sk)
+        doc = "titles/%s/episodes/%s" % (item_id, sk)
+        es, eident = src_key(e["url"])
+        epath = srckey_path(es, "ep" + (eident or hashlib.sha1(e["url"].encode()).hexdigest()[:8]))
+        if fs_get_fields(epath).get("epId") or fs_get_fields(doc).get("createdAt") and dispatched_before(ep_id):
+            continue
+        einfo = item_info(e["url"])
+        best, size = pick_best(einfo) if einfo else (None, 0)
+        if not best:
+            log("   ! حلقة %s: مفيش لينك شغال، هتتأجل" % sk)
+            continue
+        if not fs_claim(ep_id):
+            continue
         body = json.dumps({"titleId": item_id, "season": e["season"], "number": e["number"],
                            "name": e["name"], "quality": "1080p"})
-        r = subprocess.run(["node", "tools/episode_doc.mjs"], input=body, text=True,
-                           capture_output=True, env=dict(os.environ))
-        if r.returncode == 0:
-            n_ok += 1
-        else:
-            log("   ! مستند الحلقة فشل:", e["number"], (r.stderr or "")[:120])
-        dispatch(ep_id, e["url"], info["url"], doc_path=doc)
+        if not DRY:
+            r = subprocess.run(["node", "tools/episode_doc.mjs"], input=body, text=True,
+                               capture_output=True, env=dict(os.environ))
+            if r.returncode != 0:
+                log("   ! مستند الحلقة فشل:", sk, (r.stderr or "")[:120])
+                fs_unclaim(ep_id)
+                continue
+        if not dispatch(ep_id, best["page"], e["url"], doc_path=doc):
+            fs_unclaim(ep_id)
+            continue
+        fs_set(epath, {"epId": ep_id, "title": item_id, "at": int(time.time() * 1000)}, merge=False)
+        n_new += 1
         time.sleep(1)
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
-                            "src": sec, "page": info["url"], "eps": len(eps), "epDocs": n_ok,
-                            "at": int(time.time() * 1000), "state": "queued"})
-    log("   + مسلسل:", info["title"], "—", len(eps), "حلقة،", n_ok, "مستند — مخفي لحد ما يخلص")
-    return "new"
+                            "src": sec, "page": info["url"], "eps": len(eps), "tmdb": int(meta.get("tmdb") or 0) if meta else 0,
+                            "at": int(time.time() * 1000), "state": "queued"}, merge=False)
+    log("   + مسلسل:", info["title"], "—", len(eps), "حلقة، جديد:", n_new)
+    return "new" if n_new else "dup"
 
 
 def take(info, sec):
@@ -920,6 +978,24 @@ def main():
     old_on = c.get("oldOn") is True or c.get("oldOn") == "true" or (force and MODE == "old")
     name_on = c.get("nameOn") is True or c.get("nameOn") == "true" or (force and MODE == "name")
     req = (c.get("nameReq") or "").strip()
+
+    if MODE == "series_watch":
+        # كشف حلقات جديدة لمسلسلات منشورة (نفس الحارس، نفس منع التكرار). ONLY_URL = تجربة مسلسل واحد بعينه.
+        only = os.environ.get("ONLY_URL", "").strip()
+        urls = [only] if only else [str(f.get("page")) for _, f in (fs_query("catalog") or [])
+                                    if str(f.get("kind")) == "series" and f.get("page")]
+        if not only and not _series_on():
+            log("المسلسلات مقفولة (series_enabled=false) — مفيش كشف حلقات")
+            return 0
+        added = 0
+        for u in urls:
+            info = item_info(u)
+            if info:
+                if take(info, "as") == "new":
+                    added += 1
+            time.sleep(0.5)
+        log("series_watch خلص، مسلسلات فيها حلقات جديدة:", added)
+        return 0
 
     if MODE == "card":
         # الخطوة الأولى بالاسم: كروت TMDb للتأكيد في التطبيق. مفيش تحميل هنا.

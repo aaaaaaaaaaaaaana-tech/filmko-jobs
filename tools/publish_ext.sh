@@ -221,6 +221,12 @@ echo "vmirrors/$ID verified: $mcount url(s) before the play link"
 fields="$(jq -n "${jqargs[@]}" "$jqprog")"
 fspatch "$TARGET_DOC?$mask" "{\"fields\":$fields}"
 
+# series: the first finished episode makes the (hidden) title visible; later episodes just appear under it.
+if [ -n "${DOC_PATH:-}" ]; then
+  fspatch "titles/$PARENT_TITLE?updateMask.fieldPaths=published" '{"fields":{"published":{"booleanValue":true}}}' \
+    && echo "series title titles/$PARENT_TITLE published=true" || echo "WARN: could not publish series title"
+fi
+
 # rd (full release date yyyy-MM-dd from TMDb) on movie title docs: only when its
 # year matches the doc's existing year field; absent/mismatch -> leave it out.
 if [ -z "${DOC_PATH:-}" ] && [ -n "${TMDB_KEY:-}" ] && [ -n "${NAME:-}" ]; then
