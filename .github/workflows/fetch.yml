@@ -397,7 +397,7 @@ jobs:
                     if [ -n "$info" ]; then st="$(printf '%s' "$info" | awk '{print $2}')"; fi
                     # أي تشغيلة للشريحة دي شغالة أكتر من SLOW ثانية (من لحظة بدء التشغيل، مش من الطابور) = متعلقة (الـconcurrency جروب بيمنع الجديدة
                     # من إنها تبدأ لحد ما القديمة تتشال) → بنلغيها كلها، مش الأحدث بس.
-                    stale="$(printf '%s\n' "$RUNS" | awk -v k="$si" -v now="$now" -v slow="$SLOW" 'NF && $1==k && $2 ~ /^(in_progress|queued|pending|requested|waiting)$/ && (now-$3)>slow {print $4}')"
+                    stale="$(printf '%s\n' "$RUNS" | awk -v k="$si" -v now="$now" -v slow="$SLOW" 'NF && $1==k && (($2=="in_progress" && (now-$3)>slow) || ($2 ~ /^(queued|pending|requested|waiting)$/ && (now-$3)>5400)) {print $4}')"
                     newest_stale=0
                     if [ -n "$stale" ] && [ -n "$info" ]; then
                       case " $stale " in *" $(printf '%s' "$info" | awk '{print $4}') "*) newest_stale=1 ;; esac
