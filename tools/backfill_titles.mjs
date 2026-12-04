@@ -49,8 +49,10 @@ do {
 } while (page && docs.length < 2000);
 
 let filled = 0, skipped = 0, nomatch = 0, actorsNew = 0;
+const ONLY = process.argv[2] || '';
 for (const d of docs) {
   const id = d.name.split('/').pop();
+  if (ONLY && id !== ONLY) continue;
   const sealed = d.fields?._c?.stringValue;
   if (!sealed) { skipped++; continue; }
   let t; try { t = sealDec(process.env.SEAL_KEY, id, sealed); } catch { skipped++; continue; }

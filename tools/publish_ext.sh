@@ -181,6 +181,19 @@ else
   set --
   jqargs=(--arg ql "$(qlabel "$maxq")" --arg main "${play[$maxq]}")
   jqprog='{published:{booleanValue:true}, quality:{stringValue:$ql}, main:{stringValue:$main}}'
+  # TMDb gate: a movie is published only with poster, name, year and type. Fill from TMDb first; if still incomplete the
+  # work stays a draft (links are still written, nothing is deleted) and the reason is logged.
+  if command -v node >/dev/null 2>&1 && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ]; then
+    if ! node tools/title_audit.mjs --gate "$TITLE_ID" >/tmp/gate.log 2>&1; then
+      node tools/backfill_titles.mjs "$TITLE_ID" 2>&1 | tail -2 || true
+      node tools/title_audit.mjs --gate "$TITLE_ID" >/tmp/gate.log 2>&1; grc=$?
+      if [ "$grc" = 3 ]; then
+        echo "GATE REJECT: $TITLE_ID stays a draft, incomplete TMDb data: $(grep -o 'miss=.*' /tmp/gate.log | head -1)"
+        mask="updateMask.fieldPaths=quality&updateMask.fieldPaths=main"
+        jqprog='{quality:{stringValue:$ql}, main:{stringValue:$main}}'
+      fi
+    fi
+  fi
   if [ -n "${NAME:-}" ]; then
     jqargs+=(--arg nm "$NAME")
     jqprog="$jqprog + {\"name\":{stringValue:\$nm}}"
@@ -222,7 +235,11 @@ fields="$(jq -n "${jqargs[@]}" "$jqprog")"
 fspatch "$TARGET_DOC?$mask" "{\"fields\":$fields}"
 
 # series: the first finished episode makes the (hidden) title visible; later episodes just appear under it.
-if [ -n "${DOC_PATH:-}" ]; then
+if [ -n "${DOC_PATH:-}" ] && command -v node >/dev/null 2>&1 && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ] && ! node tools/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1; then
+  node tools/backfill_titles.mjs "$PARENT_TITLE" 2>&1 | tail -2 || true
+  if ! node tools/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1; then echo "GATE REJECT: series $PARENT_TITLE stays hidden, incomplete TMDb data: $(grep -o 'miss=.*' /tmp/gate.log | head -1)"; DOC_PATH_GATED=1; fi
+fi
+if [ -n "${DOC_PATH:-}" ] && [ -z "${DOC_PATH_GATED:-}" ]; then
   fspatch "titles/$PARENT_TITLE?updateMask.fieldPaths=published" '{"fields":{"published":{"booleanValue":true}}}' \
     && echo "series title titles/$PARENT_TITLE published=true" || echo "WARN: could not publish series title"
 fi
