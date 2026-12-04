@@ -316,46 +316,42 @@ async function getBytes(part, url, range, i) {
 function sliceStream(env, parts, start, end) {
   let idx = 0, skip = start;
   while (idx < parts.length - 1 && skip >= parts[idx].size) { skip -= parts[idx].size; idx++; }
-  let pos = skip;
-  let remaining = end - start + 1;
-  let firstChunk = true;
-  let preIdx = -1, pre = null;
-  const urlOf = async (i) => parts[i].url || (await tgUrl(env, parts[i].fid, parts[i].bot));
-  const whole = async (i) => {
-    const u = await urlOf(i);
-    if (!u) throw new Error("part " + i + " not resolvable");
-    return await getBytes(parts[i], u, null, i);
+  // A single connection used to read one 4MB chunk at a time, so its speed was capped by Telegram's
+  // per-request latency (about 10MB/s here) no matter how fast the client was. Chunks are now fetched
+  // PAR ahead in parallel and handed out in order: one connection gets the speed of several, and the
+  // first chunk is still small so playback starts just as fast.
+  const CH = 4194304, FIRST = 1048576, PAR = 4;
+  const urls = new Map();
+  const urlOf = async (i) => {
+    if (!urls.has(i)) urls.set(i, parts[i].url || tgUrl(env, parts[i].fid, parts[i].bot));
+    return urls.get(i);
   };
+  let planIdx = idx, planPos = skip, budget = end - start + 1, firstChunk = true;
+  const q = [];
+  const plan = () => {
+    if (budget <= 0) return null;
+    while (planIdx < parts.length && planPos >= parts[planIdx].size) { planIdx++; planPos = 0; }
+    if (planIdx >= parts.length) return null;
+    const p = parts[planIdx], i = planIdx, from = planPos;
+    const want = Math.min(budget, p.size - from, firstChunk ? FIRST : CH);
+    planPos += want; budget -= want; firstChunk = false;
+    const job = (async () => getBytes(p, await urlOf(i), `bytes=${from}-${from + want - 1}`, i))();
+    job.catch(() => {});
+    return job;
+  };
+  const fill = () => { while (q.length < PAR) { const j = plan(); if (!j) break; q.push(j); } };
   return new ReadableStream({
     async pull(ctrl) {
       try {
-        if (remaining <= 0 || idx >= parts.length) { ctrl.close(); return; }
-        const part = parts[idx];
-        if (pos >= part.size) { idx++; pos = 0; firstChunk = false; return; }
-        // start the next part well before this one runs out, so its first-byte latency is hidden
-        if (idx + 1 < parts.length && preIdx !== idx + 1 && pos + 12582912 >= part.size) {
-          preIdx = idx + 1;
-          pre = whole(preIdx);
-        }
-        let bytes;
-        if (pre && preIdx === idx && pos === 0) {
-          bytes = await pre;            // already downloading (or done): no stall at the boundary
-          pre = null;
-        } else {
-          // small first read so playback starts fast, larger reads afterwards
-          const want = Math.min(remaining, part.size - pos, firstChunk ? 1048576 : 4194304);
-          const u = await urlOf(idx);
-          if (!u) throw new Error("part " + idx + " not resolvable");
-          bytes = await getBytes(part, u, `bytes=${pos}-${pos + want - 1}`, idx);
-        }
-        firstChunk = false;
-        const out = bytes.length > remaining ? bytes.subarray(0, remaining) : bytes;
-        pos += out.length;
-        remaining -= out.length;
-        ctrl.enqueue(out);
+        fill();
+        if (!q.length) { ctrl.close(); return; }
+        const bytes = await q.shift();
+        fill();
+        if (!bytes || !bytes.length) { ctrl.close(); return; }
+        ctrl.enqueue(bytes);
       } catch (e) { ctrl.error(e); }
     },
-    cancel() {},
+    cancel() { q.length = 0; },
   });
 }
 
