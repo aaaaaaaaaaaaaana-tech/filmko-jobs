@@ -54,6 +54,7 @@ def main():
             for ed in docs(base + f"/titles/{tid}/episodes", t):
                 for i in ids_of(ed): work.setdefault(i, (tid, f"titles/{tid}/episodes/" + ed["name"].split("/")[-1]))
       except Exception as e: print("titles scan skipped (quota?):", e)
+    print('releases v-*:', len(ids), 'episodes:', sum(1 for x in ids if _EPRX.match(x)), 'films:', sum(1 for x in ids if _FILM.match(x)))
     for i in sorted(ids):
         if i in work: continue
         if _FILM.match(i):
