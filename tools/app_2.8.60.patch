@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 6630e1c..9221ba5 100644
+index 6630e1c..c22cf70 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -18,8 +18,8 @@ android {
@@ -8,8 +8,8 @@ index 6630e1c..9221ba5 100644
          targetSdk = 34
 -        versionCode = 137
 -        versionName = "2.8.52"
-+        versionCode = 144
-+        versionName = "2.8.59"
++        versionCode = 145
++        versionName = "2.8.60"
          // مفتاح الختم من ملف خارج الريبو (غير موجود = فاضي، والقراءة العادية تفضل شغالة)
          val sealFile = System.getenv("SEAL_KEY_FILE")?.let { File(it) }
          val sealKey = if (sealFile != null && sealFile.exists()) sealFile.readText().trim() else ""
@@ -123,7 +123,7 @@ index 352b046..9ae1db5 100644
          id = id,
          season = m.n("season").toInt(),
 diff --git a/app/src/main/java/com/filmko/app/Repo.kt b/app/src/main/java/com/filmko/app/Repo.kt
-index 6546c35..c83150b 100644
+index 6546c35..8740c45 100644
 --- a/app/src/main/java/com/filmko/app/Repo.kt
 +++ b/app/src/main/java/com/filmko/app/Repo.kt
 @@ -55,7 +55,21 @@ object Repo {
@@ -149,7 +149,7 @@ index 6546c35..c83150b 100644
          db.collection("config").document("dbptr").addSnapshotListener { s, _ -> DbSwitch.cachePointer(appCtx, s?.getString("url"), s?.getString("pub")) }
          kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(20_000L); DbSwitch.checkPointer(appCtx); DbSwitch.autoFailover(appCtx) }
          Thread { try { Thread.sleep(20_000L); Storage.watch(); Support.watch() } catch (_: Throwable) {} }.start()
-@@ -63,8 +77,26 @@ object Repo {
+@@ -63,8 +77,38 @@ object Repo {
      }
  
      @Volatile private var retryN = 0
@@ -159,6 +159,17 @@ index 6546c35..c83150b 100644
 +        val a = (d["latestCode"] as? Number)?.toLong() ?: 0L
 +        val b = (stCfg["latestCode"] as? Number)?.toLong() ?: 0L
 +        return if (b > a) d + stCfg else d
++    }
++    private val prefetched = java.util.Collections.synchronizedSet(HashSet<String>())
++    /** تحميل مسبق لبوسترات المنشور بحجم الكارت (نفس مفتاح الكاش بتاع الهوم) عشان الكروت ما تظهرش فاضية */
++    private fun prefetchPosters(l: List<Title>) {
++        try {
++            val ctx = appCtx; val loader = coil.Coil.imageLoader(ctx)
++            for (t in l) {
++                if (!t.published || t.poster.isBlank() || !prefetched.add(t.poster)) continue
++                loader.enqueue(coil.request.ImageRequest.Builder(ctx).data(t.poster).size(Perf.posterW(ctx), Perf.posterH(ctx)).crossfade(false).build())
++            }
++        } catch (_: Throwable) { }
 +    }
 +    @Volatile private var autoMore = 0
      val fromCache = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -170,13 +181,14 @@ index 6546c35..c83150b 100644
 +            if (!force && loaded.value && titles.value.isNotEmpty() && !fromCache.value) return
 +            titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
 +            fromCache.value = true; loaded.value = true; loadError.value = false
++            prefetchPosters(titles.value)
 +        } catch (_: Throwable) { }
 +    }
 +
      fun startTitles() {
          reg?.remove()
          reg = db.collection("titles").orderBy("createdAt", Query.Direction.DESCENDING).limit(limit)
-@@ -73,12 +105,30 @@ object Repo {
+@@ -73,12 +117,31 @@ object Repo {
                      retryN = 0
                      fromCache.value = s.metadata.isFromCache
                      val l = s.documents.mapNotNull { it.toTitle() }
@@ -188,6 +200,7 @@ index 6546c35..c83150b 100644
 +                    val prevKeep = titles.value.filter { it.published && it.id !in have && stat.none { x -> x.id == it.id } }   // لا يتقلص أبداً: اللي ظهر قبل كده وما رجعش في الصفحة الحالية يفضل
 +                    titles.value = l + stat.filter { it.id !in have } + prevKeep + extra.values.filter { e2 -> e2.id !in have && stat.none { it.id == e2.id } && prevKeep.none { it.id == e2.id } }
                      loaded.value = true
++                    prefetchPosters(titles.value)
 +                    // الاستعلام مرتب بالأحدث إنشاءً، والمسودات الجديدة (غير منشورة) بتاخد أول الصفحة: لو المنشور في الصفحة قليل
 +                    // والصفحة مليانة، نكبّر الحد تلقائياً (نفس فعل "عرض المزيد") لحد ما الأقسام تتعبى، بدون ضغط زر
 +                    if (!s.metadata.isFromCache) autoMore = 0
@@ -209,7 +222,7 @@ index 6546c35..c83150b 100644
                      // إعادة المحاولة بتأخير متزايد (3 ث ثم 6 ثم 12 ... بحد أقصى دقيقة)
                      val wait = minOf(60_000L, 3_000L shl minOf(retryN, 5)); retryN++
                      kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(wait); startTitles() }
-@@ -140,13 +190,17 @@ object Repo {
+@@ -140,13 +203,17 @@ object Repo {
      }
  
      fun episodes(titleId: String): Flow<List<Episode>> = callbackFlow {
