@@ -125,8 +125,8 @@ def main():
         cmd = ["workflow", "run", "publish_ext.yml", "-R", REPO, "-f", f"id={vid}", "-f", f"title_id={tid}", "-f", "dry_run=false", "-f", "min_copies=1"]
         if path: cmd += ["-f", f"doc_path={path}"]
         ready.append((0 if path else 1, age, vid, cmd))
-    # series episodes first, then the newest releases first; only PUB_CAP publishes run at once
-    for _p, _a, vid, cmd in sorted(ready, key=lambda x: (x[0], x[1])):
+    # series episodes first, then the oldest release first (FIFO, nothing starves); only PUB_CAP publishes run at once
+    for _p, _a, vid, cmd in sorted(ready, key=lambda x: (x[0], -x[1])):
         if active >= PUB_CAP: print(vid, f"deferred: {active} publish-ext already active (cap {PUB_CAP})"); continue
         if DRY: print(vid, "DRY would dispatch:", " ".join(cmd[3:])); continue
         active += 1
