@@ -185,8 +185,17 @@ async function refreshAppBots(env) {
 }
 
 // The whole list: the app's bots (the ones the user adds) then the Worker's own secrets, deduped by token.
+let CTX = null;
+// Bot list: a cold isolate reads the last good list from KV (fast) instead of waiting on Firestore; the
+// Firestore refresh then runs in the background (stale-while-revalidate), so a stream never waits on it.
 async function tgBots(env) {
-  if (Date.now() - ABOTS.at > ABOTS_TTL) await refreshAppBots(env);
+  if (!ABOTS.ready && env.STATE) {
+    try { const j = await env.STATE.get("tg_app_bots"); if (j) { ABOTS.list = JSON.parse(j); ABOTS.ready = true; ABOTS.at = 0; } } catch (_) {}
+  }
+  if (Date.now() - ABOTS.at > ABOTS_TTL) {
+    const p = refreshAppBots(env);
+    if (ABOTS.ready && CTX) CTX.waitUntil(p); else await p;
+  }
   const seen = new Set();
   const out = [];
   for (const b of ABOTS.list.concat(envBots(env))) {
@@ -207,13 +216,22 @@ const TGCACHE = new Map(); // file id -> { at, url }: a Telegram file url is goo
                            // so resolving it again on every byte request only adds a round trip
 const TGMAN = new Map();   // ref -> { at, man }: the parsed manifest, so a seek does not refetch it
 const TGURL_TTL = 1800000; // 30 min, comfortably inside a file url's lifetime
+// Cache API copy shared by every isolate in the data centre (memory alone is per isolate, so a new isolate paid full price)
+async function cget(key) {
+  try { const r = await caches.default.match(new Request("https://filmko.cache/" + encodeURIComponent(key))); return r ? await r.text() : null; } catch (_) { return null; }
+}
+async function cput(key, text) {
+  try { await caches.default.put(new Request("https://filmko.cache/" + encodeURIComponent(key)), new Response(text, { headers: { "cache-control": "max-age=1500" } })); } catch (_) {}
+}
 
 async function tgUrl(env, fid, botIdx) {
   const k = (botIdx | 0) + ":" + fid;
   const hit = TGCACHE.get(k);
   if (hit && Date.now() - hit.at < TGURL_TTL) return hit.url;
+  const c = await cget("u|" + k);
+  if (c) { TGCACHE.set(k, { at: Date.now(), url: c }); return c; }
   const url = await resolveRef(env, "tg://" + fid, botIdx);
-  if (url) TGCACHE.set(k, { at: Date.now(), url });
+  if (url) { TGCACHE.set(k, { at: Date.now(), url }); if (CTX) CTX.waitUntil(cput("u|" + k, url)); else await cput("u|" + k, url); }
   return url;
 }
 
@@ -239,8 +257,10 @@ async function tgFile(env, ref) {
 async function tgManifest(env, ref) {
   const hit = TGMAN.get(ref);
   if (hit && Date.now() - hit.at < TGURL_TTL) return hit.man;
+  const c = await cget("m|" + ref);
+  if (c) { try { const man = JSON.parse(c); TGMAN.set(ref, { at: Date.now(), man }); return man; } catch (_) {} }
   const man = await partsOf(env, ref, false);
-  if (man) TGMAN.set(ref, { at: Date.now(), man });
+  if (man) { TGMAN.set(ref, { at: Date.now(), man }); if (CTX) CTX.waitUntil(cput("m|" + ref, JSON.stringify(man))); }
   return man;
 }
 
@@ -445,7 +465,8 @@ export default {
       if (t) await triggerBackup(env, t);
     }
   },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
+    CTX = ctx;
     const u = new URL(req.url);
     if (u.pathname === "/app.apk") return Response.redirect(await pickApk(), 302);
     if (u.pathname === "/status") {
@@ -494,11 +515,17 @@ export default {
       const ref = u.searchParams.get("ref") || "";
       if (!ref.startsWith("tg://")) return new Response("bad ref", { status: 400 });
       let who;
+      const T0 = Date.now();
+      const partsP = tgFile(env, ref); // runs while the token is being verified; nothing is sent before auth passes
+      partsP.catch(() => {});
       try { who = await checkUser(u.searchParams.get("t")); }
       catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
       if (who !== "ok") return new Response("unauthorized", { status: 401 });
+      const tAuth = Date.now() - T0;
       try {
-        const parts = await tgFile(env, ref);
+        const parts = await partsP;
+        const tParts = Date.now() - T0;
+        if (parts && parts.length && !parts[0].url) { try { await tgUrl(env, parts[0].fid, parts[0].bot); } catch (_) {} }
         if (!parts || !parts.length) return deny("not_found", 404);
         const total = parts.reduce((a, p) => a + p.size, 0);
         let start = Number(u.searchParams.get("pos") || 0) || 0;
@@ -525,6 +552,7 @@ export default {
             "accept-ranges": "bytes",
             "content-range": `bytes ${start}-${end}/${total}`,
             "cache-control": "no-store",
+            "server-timing": `auth;dur=${tAuth}, parts;dur=${tParts}`,
           },
         });
       } catch (e) { return deny("stream_failed: " + String((e && e.message) || e), 502); }
@@ -541,8 +569,10 @@ export default {
         // must still get one: hand it /s, which streams the whole part-set as a single file with its own
         // 206 and Content-Range, so seeking and ranges keep working across part boundaries. /parts stays
         // for clients that want to assemble the parts themselves.
-        if (ref.startsWith("tg://") && (ref.split("/").pop() || "").startsWith("m:"))
+        if (ref.startsWith("tg://") && (ref.split("/").pop() || "").startsWith("m:")) {
+          if (CTX) CTX.waitUntil((async () => { const ps = await tgFile(env, ref); if (ps && ps[0] && !ps[0].url) await tgUrl(env, ps[0].fid, ps[0].bot); })().catch(() => {}));
           return Response.redirect(u.origin + "/s?ref=" + encodeURIComponent(ref) + "&t=" + encodeURIComponent(u.searchParams.get("t") || ""), 302);
+        }
         const direct = await resolveRef(env, ref);
         return direct ? Response.redirect(direct, 302) : new Response("resolve failed", { status: 502 });
       } catch { return new Response("resolve error", { status: 502 }); }
