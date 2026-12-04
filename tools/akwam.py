@@ -442,8 +442,28 @@ def _runs(repo, tok, per=60):
         return json.loads(f.read().decode()).get("workflow_runs", [])
 
 
+_MOVED = None
+
+
+def _moved_all():
+    """ids already published and recorded in the moved release of ANY account"""
+    global _MOVED
+    if _MOVED is None:
+        _MOVED = set()
+        for repo, tok in _accts():
+            try:
+                u = "https://github.com/%s/releases/download/moved/moved.txt" % repo
+                with urllib.request.urlopen(urllib.request.Request(u), timeout=30) as f:
+                    _MOVED |= set(f.read().decode().split())
+            except Exception:
+                pass
+    return _MOVED
+
+
 def dispatched_before(item_id):
-    """fetch.yml بيسجّل عنوان التشغيلة fetch <id> — لو موجود في أي حساب يبقى اتبعت قبل كده"""
+    """fetch.yml بيسجّل عنوان التشغيلة fetch <id> — لو موجود في أي حساب يبقى اتبعت قبل كده؛ ولو اتنشر (moved في أي حساب) برضه"""
+    if item_id in _moved_all():
+        return True
     for repo, tok in _accts():
         try:
             runs = _runs(repo, tok)

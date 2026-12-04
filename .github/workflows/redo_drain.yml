@@ -44,7 +44,12 @@ jobs:
             GH_TOKEN="$t" gh release list -R "$r" -L 300 --json tagName -q '.[].tagName' >> /tmp/tags.txt 2>/dev/null || true
           done < /tmp/accts.txt
           cat /tmp/load.txt
-          GH_TOKEN="$RD" gh release download moved -R "$REPO" -p moved.txt -O /tmp/moved.txt --clobber >/dev/null 2>&1 || : > /tmp/moved.txt
+          # moved registry of EVERY account (a publish on a replica is recorded in that replica's own moved release)
+          : > /tmp/moved.txt
+          while IFS='|' read -r r t; do
+            GH_TOKEN="$t" gh release download moved -R "$r" -p moved.txt -O /tmp/m1.txt --clobber >/dev/null 2>&1 && cat /tmp/m1.txt >> /tmp/moved.txt
+          done < /tmp/accts.txt
+          echo "moved ids across accounts: $(sort -u /tmp/moved.txt | grep -c .)"
           n=0; left=0
           while IFS=$'\t' read -r id url doc ref; do
             [ -n "$id" ] || continue
