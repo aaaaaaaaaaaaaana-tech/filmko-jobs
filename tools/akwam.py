@@ -16,7 +16,22 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.3
       "Accept-Language": "ar,en;q=0.8"}
 SEC = {"am": "/movies?section=29", "fm": "/movies?section=30",
        "as": "/series?section=29", "fs": "/series?section=30"}
+
+def _series_on():
+    """أقسام المسلسلات بتتفتح وتتقفل من tools/sources.json من غير نشر كود.
+    مقفولة لحد ما دعم الحلقات (مستند لكل حلقة + مهمة تنزيل لكل حلقة) يخلص وينجح اختباره —
+    عشان مايتنشرش مسلسل ناقص."""
+    try:
+        cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources.json"), encoding="utf-8"))
+        return bool(cfg.get("series_enabled", False))
+    except Exception:
+        return False
+
 SEC_AR = {"am": "أفلام عربي", "fm": "أفلام أجنبي", "as": "مسلسلات عربي", "fs": "مسلسلات أجنبي"}
+
+if not _series_on():
+    SEC = {k: v for k, v in SEC.items() if k in ("am", "fm")}
+    SEC_AR = {k: v for k, v in SEC_AR.items() if k in ("am", "fm")}
 MAX_ITEMS = int(os.environ.get("MAX_ITEMS", "25"))     # أقصى عدد أعمال جديدة في التشغيلة
 MAX_PAGES = int(os.environ.get("MAX_PAGES", "3"))      # صفحات لكل قسم في وضع الجديد
 DRY = os.environ.get("DRY") == "1"

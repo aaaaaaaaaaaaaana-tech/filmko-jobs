@@ -68,12 +68,12 @@ jobs:
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq ffmpeg aria2 >/dev/null
           mkdir -p work; SRC=work/src.bin
-          . tools/akwam_link.sh
+          . tools/dl.sh
           # أكوام بيبعت صفحة والرابط المباشر جواها بيخلص بعد دقايق: كل runner بيجيب رابطه الطازج
           # بنفسه وبيتأكد إن اللي نزل فيديو فعلاً قبل ما يشفّر. لو الصفحة رجّعت HTML بنعيد فوراً.
           got=0
           for attempt in 1 2 3; do
-            if akwam_get_video "$SRC" "${REFERER:-}" "$URL" ${SOURCES:+"$SOURCES"}; then got=1; break; fi
+            if dl_get_video "$SRC" "${REFERER:-}" "$URL" ${SOURCES:+"$SOURCES"}; then got=1; break; fi
             echo "attempt $attempt: no playable video (HTML page instead of a file?), retrying with a fresh link"
             sleep 5
           done

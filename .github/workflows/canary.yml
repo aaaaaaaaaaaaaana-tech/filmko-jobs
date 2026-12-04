@@ -33,13 +33,13 @@ jobs:
           set -u
           sudo apt-get update -qq >/dev/null 2>&1 || true
           sudo apt-get install -y -qq aria2 ffmpeg >/dev/null 2>&1 || true
-          . tools/akwam_link.sh
+          . tools/dl.sh
           . tools/pjstatus.sh
           export ID=canary
           fail=0; ok=0; detail=""
           while IFS= read -r u; do
             [ -n "$u" ] || continue
-            d="$(akwam_page_direct "$u" "")"
+            d="$(src_direct "$u" "")"
             if [ -n "$d" ]; then
               ok=$((ok+1)); echo "canary ok: $(printf '%s' "$u" | cut -c1-70) -> $(printf '%s' "$d" | cut -c1-80)"
             else
