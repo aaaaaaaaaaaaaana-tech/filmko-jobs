@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 6630e1c..c22cf70 100644
+index 6630e1c..c5855ec 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -18,8 +18,8 @@ android {
@@ -8,8 +8,8 @@ index 6630e1c..c22cf70 100644
          targetSdk = 34
 -        versionCode = 137
 -        versionName = "2.8.52"
-+        versionCode = 145
-+        versionName = "2.8.60"
++        versionCode = 146
++        versionName = "2.8.61"
          // مفتاح الختم من ملف خارج الريبو (غير موجود = فاضي، والقراءة العادية تفضل شغالة)
          val sealFile = System.getenv("SEAL_KEY_FILE")?.let { File(it) }
          val sealKey = if (sealFile != null && sealFile.exists()) sealFile.readText().trim() else ""
@@ -123,7 +123,7 @@ index 352b046..9ae1db5 100644
          id = id,
          season = m.n("season").toInt(),
 diff --git a/app/src/main/java/com/filmko/app/Repo.kt b/app/src/main/java/com/filmko/app/Repo.kt
-index 6546c35..8740c45 100644
+index 6546c35..a17f53b 100644
 --- a/app/src/main/java/com/filmko/app/Repo.kt
 +++ b/app/src/main/java/com/filmko/app/Repo.kt
 @@ -55,7 +55,21 @@ object Repo {
@@ -188,11 +188,16 @@ index 6546c35..8740c45 100644
      fun startTitles() {
          reg?.remove()
          reg = db.collection("titles").orderBy("createdAt", Query.Direction.DESCENDING).limit(limit)
-@@ -73,12 +117,31 @@ object Repo {
+@@ -72,13 +116,35 @@ object Repo {
+                 if (s != null) {
                      retryN = 0
                      fromCache.value = s.metadata.isFromCache
-                     val l = s.documents.mapNotNull { it.toTitle() }
+-                    val l = s.documents.mapNotNull { it.toTitle() }
 -                    titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
++                    val stat0 = try { Static.titles().orEmpty() } catch (_: Throwable) { emptyList() }
++                    val statPub = stat0.filter { it.published }.associateBy { it.id }
++                    // لقطة الكاش/القديمة ممكن تحمل نسخة مسودة (published=false) لعمل الكتالوج الثابت قايل إنه منشور: ما نخليهاش تشيله من الرئيسية
++                    val l = s.documents.mapNotNull { it.toTitle() }.map { t -> if (!t.published && s.metadata.isFromCache) (statPub[t.id] ?: t) else t }
 +                    if (l.isEmpty() && s.metadata.isFromCache) { kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { staticTitles() }; return@addSnapshotListener }
 +                    val have = HashSet<String>(l.size * 2); l.forEach { have.add(it.id) }
 +                    // دمج دايم: أي عمل منشور في الكتالوج الثابت وما رجعش في نتيجة Firestore (صفحة أصغر/كاش قديم) يفضل ظاهر، وFirestore يغلب لو الوثيقة موجودة
@@ -222,7 +227,7 @@ index 6546c35..8740c45 100644
                      // إعادة المحاولة بتأخير متزايد (3 ث ثم 6 ثم 12 ... بحد أقصى دقيقة)
                      val wait = minOf(60_000L, 3_000L shl minOf(retryN, 5)); retryN++
                      kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(wait); startTitles() }
-@@ -140,13 +203,17 @@ object Repo {
+@@ -140,13 +206,17 @@ object Repo {
      }
  
      fun episodes(titleId: String): Flow<List<Episode>> = callbackFlow {
