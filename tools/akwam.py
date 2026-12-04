@@ -1133,6 +1133,18 @@ def main():
         applog("repair-" + rid, "اتصلّح مستند المسلسل (بوستر/قسم/اسم/حلقات) - %s" % meta.get("name"))
         return 0
 
+    if MODE == "find":
+        qq = os.environ.get("ONLY_URL", "")
+        seen = set()
+        for u in [base + "/search?q=" + urllib.parse.quote(qq), base + "/series?q=" + urllib.parse.quote(qq)] + [str(f.get("page")) for _, f in (fs_query("catalog") or []) if qq.lower() in str(f.get("title", "")).lower() and f.get("page")]:
+            h = get(u) or ""
+            log("FIND page", u[:90], "len", len(h))
+            for m in re.finditer(r'href="(https://[^"]*/series/\d+/[^"]*)"', h):
+                if m.group(1) not in seen:
+                    seen.add(m.group(1))
+                    log("FIND", urllib.parse.unquote(m.group(1))[:150])
+        return 0
+
     if MODE == "show":
         r = subprocess.run(["node", "tools/ep_fix.mjs", os.environ.get("ONLY_URL", ""), "{}"], capture_output=True, text=True, timeout=120)
         log("SHOW:\n" + (r.stdout or r.stderr or "").strip()[:3000])
