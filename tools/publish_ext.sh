@@ -315,10 +315,9 @@ else
   [ "$(wc -c < /tmp/raw_key.bin)" = "32" ] || { shred -u /tmp/raw_key.bin 2>/dev/null || rm -f /tmp/raw_key.bin; echo "ABORT: unwrapped key is not 32 bytes - GitHub release untouched"; exit 1; }
   k_b64="$(base64 -w0 /tmp/raw_key.bin)"
   shred -u /tmp/raw_key.bin 2>/dev/null || rm -f /tmp/raw_key.bin
-  fspatch "vkeys/$ID?updateMask.fieldPaths=k&updateMask.fieldPaths=at" \
-    "{\"fields\":{\"k\":{\"stringValue\":\"$k_b64\"},\"at\":{\"timestampValue\":\"$(date -u +%FT%TZ)\"}}}"
+  if fspatch "vkeys/$ID?updateMask.fieldPaths=k&updateMask.fieldPaths=at" \
+    "{\"fields\":{\"k\":{\"stringValue\":\"$k_b64\"},\"at\":{\"timestampValue\":\"$(date -u +%FT%TZ)\"}}}"; then WROTE_K=1; fi
   unset k_b64
-  WROTE_K=1
 fi
 # post-write check: the stored k must decode to exactly 32 bytes
 vcode="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$FS/vkeys/$ID")"
