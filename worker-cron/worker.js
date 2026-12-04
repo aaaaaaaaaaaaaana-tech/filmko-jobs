@@ -1,0 +1,397 @@
+// Filmko cron worker. No secrets in this file. Secrets (set on the Worker, encrypted by Cloudflare):
+//   GH_TOKEN (workflow dispatch + read), FIREBASE_SA (service account JSON, read-only use), 
+
+// ---- /resolve?ref=tg://|kd://|mf://... : server-side ref resolution (tokens live only as Worker secrets) ----
+async function sha1hex(s) {
+  const b = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function b64url(b) { return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function b64urlDec(s) { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+// ---- app-user check: verify a Firebase ID token against Google's public JWKS ----
+// The key set is cached in memory per isolate with a TTL. Authentication never reads KV: a stale,
+// missing or malformed KV value must not be able to turn into a permanent 401. If the verifier
+// itself is unavailable we throw, and the caller answers 502 with a reason. 401 means one thing only:
+// this token is not a valid, unexpired app user token.
+const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+const JWKS_TTL = 10 * 60 * 1000;
+let JWKS = { at: 0, keys: [] };
+async function jwks(force) {
+  const now = Date.now();
+  if (!force && JWKS.keys.length && now - JWKS.at < JWKS_TTL) return JWKS.keys;
+  const r = await fetch(JWKS_URL, { cf: { cacheTtl: 600, cacheEverything: true } });
+  if (!r.ok) throw new Error("jwks HTTP " + r.status);
+  const j = await r.json().catch(() => null);
+  if (!j || !Array.isArray(j.keys) || j.keys.length === 0) throw new Error("jwks empty");
+  JWKS = { at: now, keys: j.keys };
+  return JWKS.keys;
+}
+async function verifySig(keys, h, p, sig) {
+  let head;
+  try { head = JSON.parse(new TextDecoder().decode(b64urlDec(h))); } catch { return "bad"; }
+  const jwk = keys.find(k => k.kid === head.kid);
+  if (!jwk) return "nokid";
+  const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: "RS256", ext: true }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlDec(sig), new TextEncoder().encode(h + "." + p));
+  return ok ? "ok" : "bad";
+}
+// "ok" | "bad". Throws only when the verifier itself cannot run.
+async function checkUser(t) {
+  const [h, p, sig] = (t || "").split(".");
+  if (!h || !p || !sig) return "bad";
+  let v = await verifySig(await jwks(false), h, p, sig);
+  if (v === "nokid") v = await verifySig(await jwks(true), h, p, sig); // key rotation: refetch once
+  if (v !== "ok") return "bad";
+  let c;
+  try { c = JSON.parse(new TextDecoder().decode(b64urlDec(p))); } catch { return "bad"; }
+  const now = Math.floor(Date.now() / 1000);
+  // devices may be on the primary project or, after a pointer switch, on the alternate: both are ours
+  const PROJ = ["filmko-main", "filmko-alt"];
+  if (!PROJ.includes(c.aud) || c.iss !== "https://securetoken.google.com/" + c.aud || !(c.exp > now)) return "bad";
+  return "ok";
+}
+function deny(reason, status) {
+  return new Response(JSON.stringify({ error: reason }), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+
+// A multi-part Telegram ref is tg://<chat>/m:<manifest file id>. The manifest is a small JSON document
+// uploaded after the parts; it lists each part's file id, size and sha256.
+// Serving: the app must never see a Telegram URL (it carries the bot token) and must never need the file
+// to fit in one message. /s presents the whole file - one document or many parts - as a single byte range.
+// Several bots and channels are a configuration, not code: TG_BOTS is a JSON list of {name, token, chat}.
+// One entry (or the older TG_TOKEN/TG_CHAT secrets) behaves exactly like before. Every extra bot is a
+// separate 20-messages-a-minute bucket for uploads and its own file ids for reads.
+function tgBots(env) {
+  let list = [];
+  if (env.TG_BOTS) {
+    try {
+      const a = JSON.parse(env.TG_BOTS);
+      if (Array.isArray(a)) list = a.map((x, i) => ({ name: String((x && x.name) || ("b" + i)), token: String((x && x.token) || ""), chat: String((x && x.chat) || "") })).filter((x) => x.token);
+    } catch (e) { list = []; }
+  }
+  if (!list.length && env.TG_TOKEN) list = [{ name: "b0", token: env.TG_TOKEN, chat: String(env.TG_CHAT || "") }];
+  return list;
+}
+function tgBot(env, i) {
+  const l = tgBots(env);
+  if (!l.length) return null;
+  const k = Number.isFinite(i) ? Math.min(Math.max(0, i | 0), l.length - 1) : 0;
+  return l[k];
+}
+
+const TGCACHE = new Map(); // file id -> { at, url }: a Telegram file url is good for at least an hour,
+                           // so resolving it again on every byte request only adds a round trip
+const TGMAN = new Map();   // ref -> { at, man }: the parsed manifest, so a seek does not refetch it
+const TGURL_TTL = 1800000; // 30 min, comfortably inside a file url's lifetime
+
+async function tgUrl(env, fid, botIdx) {
+  const k = (botIdx | 0) + ":" + fid;
+  const hit = TGCACHE.get(k);
+  if (hit && Date.now() - hit.at < TGURL_TTL) return hit.url;
+  const url = await resolveRef(env, "tg://" + fid, botIdx);
+  if (url) TGCACHE.set(k, { at: Date.now(), url });
+  return url;
+}
+
+// Resolving a file id costs one round trip to Telegram, and a long video has hundreds of parts. The
+// stream resolves only the part it is about to send (plus the next one as a prefetch), so the first
+// byte never waits for the whole manifest to be resolved.
+async function tgFile(env, ref) {
+  const tail = ref.split("/").pop() || "";
+  if (tail.startsWith("m:")) {
+    const man = await tgManifest(env, ref);
+    if (!man) return null;
+    return man.parts.map((p) => ({ i: p.i, fid: p.file_id, bot: p.bot || 0, size: p.size }));
+  }
+  const url = await resolveRef(env, ref);
+  if (!url) return null;
+  const r = await fetch(url, { headers: { Range: "bytes=0-0" } });
+  if (!r.ok) return null;
+  const cr = r.headers.get("content-range") || "";
+  const total = Number((cr.split("/")[1] || "0"));
+  return total > 0 ? [{ i: 0, url, size: total }] : null;
+}
+
+async function tgManifest(env, ref) {
+  const hit = TGMAN.get(ref);
+  if (hit && Date.now() - hit.at < TGURL_TTL) return hit.man;
+  const man = await partsOf(env, ref, false);
+  if (man) TGMAN.set(ref, { at: Date.now(), man });
+  return man;
+}
+
+// Streaming a file that is spread over several Telegram documents must feel like one file: the first
+// bytes go out immediately, the next part is already downloading before the playhead reaches the end of
+// the current one, and the part boundary is never visible to the client.
+function sliceStream(env, parts, start, end) {
+  let idx = 0, skip = start;
+  while (idx < parts.length - 1 && skip >= parts[idx].size) { skip -= parts[idx].size; idx++; }
+  let pos = skip;
+  let remaining = end - start + 1;
+  let firstChunk = true;
+  let preIdx = -1, pre = null;
+  const urlOf = async (i) => parts[i].url || (await tgUrl(env, parts[i].fid, parts[i].bot));
+  const whole = async (i) => {
+    const u = await urlOf(i);
+    if (!u) throw new Error("part " + i + " not resolvable");
+    const r = await fetch(u);
+    if (!r.ok) throw new Error("part " + i + " HTTP " + r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  };
+  return new ReadableStream({
+    async pull(ctrl) {
+      try {
+        if (remaining <= 0 || idx >= parts.length) { ctrl.close(); return; }
+        const part = parts[idx];
+        if (pos >= part.size) { idx++; pos = 0; firstChunk = false; return; }
+        // start the next part well before this one runs out, so its first-byte latency is hidden
+        if (idx + 1 < parts.length && preIdx !== idx + 1 && pos + 12582912 >= part.size) {
+          preIdx = idx + 1;
+          pre = whole(preIdx);
+        }
+        let bytes;
+        if (pre && preIdx === idx && pos === 0) {
+          bytes = await pre;            // already downloading (or done): no stall at the boundary
+          pre = null;
+        } else {
+          // small first read so playback starts fast, larger reads afterwards
+          const want = Math.min(remaining, part.size - pos, firstChunk ? 1048576 : 4194304);
+          const u = await urlOf(idx);
+          if (!u) throw new Error("part " + idx + " not resolvable");
+          const r = await fetch(u, { headers: { Range: `bytes=${pos}-${pos + want - 1}` } });
+          if (!r.ok) throw new Error("part HTTP " + r.status);
+          bytes = new Uint8Array(await r.arrayBuffer());
+        }
+        firstChunk = false;
+        const out = bytes.length > remaining ? bytes.subarray(0, remaining) : bytes;
+        pos += out.length;
+        remaining -= out.length;
+        ctrl.enqueue(out);
+      } catch (e) { ctrl.error(e); }
+    },
+    cancel() {},
+  });
+}
+
+// withUrls: /parts hands the client a URL per part so it can fetch them itself. The stream does not
+// need them up front, so it asks for the manifest only.
+async function partsOf(env, ref, withUrls, origin, tok) {
+  const tail = ref.split("/").pop() || "";
+  if (!tail.startsWith("m:")) return null;
+  const chat = (ref.split("/")[2] || "");
+  const manUrl = await tgUrl(env, tail.slice(2), 0);
+  if (!manUrl) throw new Error("manifest not resolvable");
+  const r = await fetch(manUrl);
+  if (!r.ok) throw new Error("manifest HTTP " + r.status);
+  const man = await r.json().catch(() => null);
+  if (!man || !Array.isArray(man.parts) || man.parts.length === 0) throw new Error("manifest malformed");
+  const parts = [];
+  for (const p of man.parts) {
+    const o = { i: p.i, file_id: p.file_id, bot: p.bot || 0, size: p.size, sha256: p.sha256 };
+    if (withUrls) {
+      // Hand back a URL on this worker that resolves lazily, one getFile per part when the player asks
+      // for that part. Resolving every part here costs one subrequest each and a big file (76+ parts)
+      // blows the per-invocation subrequest limit, which takes playback down for every large video.
+      if (origin && tok) {
+        o.url = origin + "/s?ref=" + encodeURIComponent("tg://" + chat + "/" + p.file_id) +
+          "&t=" + encodeURIComponent(tok);
+      } else {
+        const u = await tgUrl(env, p.file_id, p.bot || 0);
+        if (!u) throw new Error("part " + p.i + " not resolvable");
+        o.url = u;
+      }
+    }
+    parts.push(o);
+  }
+  return { v: man.v || 1, name: man.name || "", size: man.size || 0, part: man.part || 0, sha256: man.sha256 || "", parts };
+}
+
+async function resolveRef(env, ref, botIdx) {
+  if (ref.startsWith("tg://")) {
+    const bot = tgBot(env, botIdx);
+    if (!bot) return null;
+    const fid = ref.split("/").pop();
+    const j = await (await fetch(`https://api.telegram.org/bot${bot.token}/getFile?file_id=${encodeURIComponent(fid)}`)).json();
+    return j.ok ? `https://api.telegram.org/file/bot${bot.token}/${j.result.file_path}` : null;
+  }
+  if (ref.startsWith("kd://")) {
+    const [, drive, fid] = ref.match(/^kd:\/\/(\d+)\/(\d+)$/) || [];
+    if (!drive) return null;
+    const r = await fetch(`https://api.infomaniak.com/2/drive/${drive}/files/${fid}/download`, { headers: { Authorization: "Bearer " + env.KD_TOKEN }, redirect: "manual" });
+    return r.headers.get("location") || null;
+  }
+  if (ref.startsWith("mf://")) {
+    const em = env.MF_EMAIL, aid = env.MF_APPID, key = env.MF_KEY, pw = env.MF_PW;
+    const sig = await sha1hex(em + pw + aid + key);
+    const qs = new URLSearchParams({ email: em, password: pw, application_id: aid, signature: sig, token_version: "1", response_format: "json" });
+    const j1 = await (await fetch("https://www.mediafire.com/api/1.5/user/get_session_token.php?" + qs)).json();
+    const st = j1.response && j1.response.session_token; if (!st) return null;
+    const j2 = await (await fetch(`https://www.mediafire.com/api/1.5/file/get_links.php?link_type=direct_download&session_token=${st}&quick_key=${ref.slice(5)}&response_format=json`)).json();
+    return j2.response && j2.response.links && j2.response.links[0] && j2.response.links[0].direct_download || null;
+  }
+  return null;
+}
+
+// Crons: "* * * * *" health + failover status, "*/5 * * * *" backup trigger on publish events only.
+// Crons: "* * * * *" health + failover status, "*/5 * * * *" backup trigger on publish events only.
+const HOSTS = ["https://filmko-main.web.app/", "https://filmko-alt.web.app/"];
+
+// stable download URL: /app.apk resolves to whichever mirror answers, so the published link never
+// has to change when a host does. The app and the QR page both use this one URL.
+const APK_MIRRORS = [
+  "https://huggingface.co/datasets/maser0000000/filmko-storage/resolve/main/filmko.apk",
+  "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk",
+];
+async function pickApk() {
+  for (const m of APK_MIRRORS) {
+    try { const r = await fetch(m, { method: "HEAD", redirect: "follow" }); if (r.ok) return m; } catch {}
+  }
+  return APK_MIRRORS[0];
+}
+const REPO = "gggggggggggnf-cpu/filmko-pipeline";  // the pipeline moved here; the old repo account is billing-blocked
+
+async function up(u) {
+  try { const r = await fetch(u, { method: "GET", headers: { Range: "bytes=0-0" } }); return r.status >= 200 && r.status < 400; } catch { return false; }
+}
+
+async function health(env) {
+  const res = await Promise.all(HOSTS.map(up));
+  return { at: Date.now(), main: res[0], alt: res[1] };
+}
+
+// publish/video-add event: latest successful publish run on the videos repo is newer than the last backup mark
+async function needBackup(env) {
+  const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
+  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/runs?status=success&per_page=5`, { headers: h });
+  if (!r.ok) return false;
+  const runs = (await r.json()).workflow_runs || [];
+  const pub = runs.find(x => /publish|ext/i.test(x.name || ""));
+  if (!pub) return false;
+  const last = Number(await env.STATE.get("last_pub") || 0);
+  const t = Date.parse(pub.updated_at);
+  if (t <= last) return false;
+  await env.STATE.put("last_pub", String(t));
+  return true;
+}
+
+async function triggerBackup(env) {
+  const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
+  // backup lives with the pipeline now; if that repo has no backup workflow the trigger is skipped
+  // instead of being fired at a repo whose account cannot run jobs.
+  const wf = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/backup.yml`, { headers: h });
+  if (!wf.ok) { await env.STATE.put("backup_skip", String(Date.now())); return; }
+  await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/backup.yml/dispatches`, { method: "POST", headers: h, body: JSON.stringify({ ref: "main" }) });
+}
+
+export default {
+  async scheduled(ev, env) {
+    if (ev.cron === "* * * * *") {
+      const s = await health(env);
+      const prev = await env.STATE.get("health");
+      const j = JSON.stringify({ main: s.main, alt: s.alt });
+      if (prev !== j) await env.STATE.put("health", JSON.stringify({ ...s })); // write only on change
+    } else {
+      if (await needBackup(env)) await triggerBackup(env);
+    }
+  },
+  async fetch(req, env) {
+    const u = new URL(req.url);
+    if (u.pathname === "/app.apk") return Response.redirect(await pickApk(), 302);
+    if (u.pathname === "/status") {
+      const h = (await env.STATE.get("health")) || "{}";
+      const t5 = (await env.STATE.get("tick5")) || "0";
+      const o = JSON.parse(h);
+      o.tick5 = Number(t5);
+      const bl = tgBots(env);
+      o.tg = { bots: bl.length, names: bl.map((x) => x.name), chats: bl.map((x) => x.chat) };
+      return new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
+    }
+    if (u.pathname === "/whoami") { // diagnostic: reports only what is wrong with the caller's own token
+      const t = u.searchParams.get("t") || "";
+      const [h, p, sig] = t.split(".");
+      if (!h || !p || !sig) return deny("malformed", 400);
+      try {
+        const keys = await jwks(false);
+        const v = await verifySig(keys, h, p, sig);
+        let c = null;
+        try { c = JSON.parse(new TextDecoder().decode(b64urlDec(p))); } catch (e) { c = null; }
+        let hk = null;
+        try { hk = JSON.parse(new TextDecoder().decode(b64urlDec(h))).kid || null; } catch (e) {}
+        return new Response(JSON.stringify({ verdict: v, keys: keys.length, kids: keys.map(k => k.kid), head_kid: hk,
+          aud: c && c.aud, iss: c && c.iss, exp_ok: c ? c.exp > Math.floor(Date.now() / 1000) : null }),
+          { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      } catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
+    }
+    if (u.pathname === "/parts") { // multi-part Telegram refs: the app assembles them into one stream
+      const ref = u.searchParams.get("ref") || "";
+      if (!ref.startsWith("tg://")) return new Response("bad ref", { status: 400 });
+      let who;
+      try { who = await checkUser(u.searchParams.get("t")); }
+      catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
+      if (who !== "ok") return new Response("unauthorized", { status: 401 });
+      try {
+        const out = await partsOf(env, ref, true, u.origin, u.searchParams.get("t") || "");
+        if (!out) return deny("not_a_parts_ref", 409);
+        return new Response(JSON.stringify(out), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+      } catch (e) { return deny("parts_failed: " + String((e && e.message) || e), 502); }
+    }
+    if (u.pathname === "/s") { // stream a Telegram file or part-set as one byte range; the token stays here
+      const ref = u.searchParams.get("ref") || "";
+      if (!ref.startsWith("tg://")) return new Response("bad ref", { status: 400 });
+      let who;
+      try { who = await checkUser(u.searchParams.get("t")); }
+      catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
+      if (who !== "ok") return new Response("unauthorized", { status: 401 });
+      try {
+        const parts = await tgFile(env, ref);
+        if (!parts || !parts.length) return deny("not_found", 404);
+        const total = parts.reduce((a, p) => a + p.size, 0);
+        let start = Number(u.searchParams.get("pos") || 0) || 0;
+        if (start < 0 || start >= total) return deny("bad_pos", 416);
+        const rng = req.headers.get("range");
+        let end = total - 1;
+        if (rng) {
+          const m = /bytes=(\d*)-(\d*)/.exec(rng);
+          if (m) {
+            if (m[1]) start = Math.min(Number(m[1]), total - 1);
+            if (m[2]) end = Math.min(Number(m[2]), total - 1);
+            if (end < start) end = total - 1;
+          }
+        }
+        // one Worker request may only make so many subrequests, so never promise more than it can deliver:
+        // cap the window and let the client ask for the next one (players do this naturally).
+        if (end - start + 1 > 402653184) end = start + 402653184 - 1;
+        const len = end - start + 1;
+        return new Response(sliceStream(env, parts, start, end), {
+          status: rng ? 206 : 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(len),
+            "accept-ranges": "bytes",
+            "content-range": `bytes ${start}-${end}/${total}`,
+            "cache-control": "no-store",
+          },
+        });
+      } catch (e) { return deny("stream_failed: " + String((e && e.message) || e), 502); }
+    }
+    if (u.pathname === "/resolve") {
+      const ref = u.searchParams.get("ref") || "";
+      try {
+        if (!(ref.startsWith("tg://") || ref.startsWith("kd://") || ref.startsWith("mf://"))) return new Response("bad ref", { status: 400 });
+        let who;
+        try { who = await checkUser(u.searchParams.get("t")); }
+        catch (e) { return deny("verifier_unavailable: " + String((e && e.message) || e), 502); }
+        if (who !== "ok") return new Response("unauthorized", { status: 401 });
+        // A manifest ref has no single upstream URL, and a player that only knows how to open one URL
+        // must still get one: hand it /s, which streams the whole part-set as a single file with its own
+        // 206 and Content-Range, so seeking and ranges keep working across part boundaries. /parts stays
+        // for clients that want to assemble the parts themselves.
+        if (ref.startsWith("tg://") && (ref.split("/").pop() || "").startsWith("m:"))
+          return Response.redirect(u.origin + "/s?ref=" + encodeURIComponent(ref) + "&t=" + encodeURIComponent(u.searchParams.get("t") || ""), 302);
+        const direct = await resolveRef(env, ref);
+        return direct ? Response.redirect(direct, 302) : new Response("resolve failed", { status: 502 });
+      } catch { return new Response("resolve error", { status: 502 }); }
+    }
+    return new Response("ok");
+  },
+};

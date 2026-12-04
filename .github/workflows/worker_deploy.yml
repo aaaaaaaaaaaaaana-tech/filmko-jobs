@@ -1,0 +1,16 @@
+name: worker deploy
+on:
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: deploy worker
+        working-directory: worker-cron
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          set -u
+          npx --yes wrangler@3 deploy 2>&1 | sed 's/[A-Za-z0-9_-]\{30,\}/[redacted]/g' | tail -20
