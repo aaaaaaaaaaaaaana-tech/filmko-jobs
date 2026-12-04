@@ -109,21 +109,18 @@ jobs:
             done
             return 1
           }
-          # أكوام بيدي لينكات ملفات بتخلص بعد دقايق. لو الرابط صفحة تحميل على أكوام،
-          # بنطلع اللينك المباشر هنا لحظة التنزيل نفسها — مش وقت ما الحارس شافه.
-          case "$URL" in
-            *akwam.ss/download/*)
-              echo "akwam download page: resolving a fresh direct link at download time"
-              FRESH="$(curl -sSLk --max-time 60 -A "filmko-fetch/1.0" -e "${REFERER:-https://akwam.ss/}" "$URL" \
-                | grep -oE 'https://[a-z0-9.]*dl365s\.com/[^"<> ]+\.(mp4|mkv|m4v)' | head -1)"
-              if [ -n "$FRESH" ]; then
-                echo "fresh link: $(printf '%s' "$FRESH" | cut -c1-90)"
-                URL="$FRESH"
-              else
-                echo "no fresh link on that page, continuing with the url as given"
-              fi
-              ;;
-          esac
+          # أكوام مابيديش رابط ملف: بيدي صفحة (تحميل أو صفحة العمل) والرابط المباشر جواها بيخلص
+          # بعد دقايق. فبنحلّه هنا لحظة التنزيل نفسها — مش وقت ما الحارس شافه — وبنعيد بمحاولة
+          # جديدة برابط طازج لو الرابط باظ أو الصفحة رجّعت HTML بدل فيديو.
+          . tools/akwam_link.sh
+          akwam_refresh() {
+            if akwam_is_page "$URL"; then
+              echo "akwam page: resolving a fresh direct link at download time"
+              local f; f="$(akwam_page_direct "$URL" "${REFERER:-https://akwam.ss/}")"
+              if [ -n "$f" ]; then echo "fresh link: $(printf '%s' "$f" | cut -c1-90)"; URL="$f"
+              else echo "no fresh link on that page, continuing with the url as given"; fi
+            fi
+          }
           get_http() {
             local u ok=0
             while IFS= read -r u; do
@@ -171,7 +168,15 @@ jobs:
           case "$URL" in
             magnet:*|*.torrent|*.torrent\?*)
               pjstatus fetch failed torrent_dead "روابط التورنت متقفلة — استخدم رابط مباشر"; echo "torrent links are disabled"; exit 1 ;;
-            http://*|https://*) get_http || { pjstatus fetch failed link_dead "اللينك ميت أو السيرفر مش بيرد"; echo "cannot get a video from this link"; exit 1; } ;;
+            http://*|https://*)
+              ok=0
+              for try in 1 2 3; do
+                akwam_refresh
+                if get_http; then ok=1; break; fi
+                echo "attempt $try: no video yet, retrying with a fresh link"
+                sleep 5
+              done
+              [ "$ok" = 1 ] || { pjstatus fetch failed link_dead "اللينك ميت أو السيرفر مش بيرد"; echo "cannot get a video from this link"; exit 1; } ;;
             *) pjstatus fetch failed link_dead "نوع اللينك ده مش مدعوم"; echo "unsupported link"; exit 1 ;;
           esac
           [ -s "$SRC" ] || { pjstatus fetch failed link_dead "اللينك ميت أو السيرفر مش بيرد"; echo "empty download"; exit 1; }
