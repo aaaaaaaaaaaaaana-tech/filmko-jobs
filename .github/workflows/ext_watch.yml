@@ -1,7 +1,7 @@
 name: ext-watch
 on:
   schedule:
-    - cron: "*/8 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       dry:
@@ -36,6 +36,10 @@ jobs:
           python-version: "3.12"
       - run: python3 -c "import jwt, cryptography" 2>/dev/null || python3 -m pip install --quiet pyjwt cryptography
       - run: python3 tools/ext_watch.py ${{ inputs.dry && '--dry' || '' }}
+      - name: refill (keep 3 films in flight; one start as soon as a slot frees)
+        if: always()
+        continue-on-error: true
+        run: bash tools/refill.sh
       - name: watchdog (make silent stalls visible in pjstatus)
         if: always()
         run: python3 tools/watchdog.py || echo "watchdog failed (ignored)"

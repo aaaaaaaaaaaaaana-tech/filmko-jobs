@@ -9,7 +9,7 @@ on:
         description: "1 = one pass then exit (debug)"
         required: false
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/10 * * * *"
 permissions:
   contents: write
   actions: write
@@ -125,7 +125,7 @@ jobs:
               echo "$TAG: $nd/$nseg slices done"
             done <<< "$DETS"
             [ "${ONCE:-}" = 1 ] && break
-            sleep 25
+            sleep 45
           done
           # more detached films may remain: chain a fresh watcher (cron is the backup)
           if [ -n "$(gh release list -L 100 --json tagName -q '.[]|select(.tagName|startswith("det-"))|.tagName' 2>/dev/null)" ]; then gh workflow run seg_watch.yml >/dev/null 2>&1 || true; fi
