@@ -40,7 +40,12 @@ def ensure(tok, repo):
         if s == 200: d["sha"] = f["sha"]
         if api(tok, "PUT", f"repos/{repo}/contents/{path}", d)[0] not in (200, 201): return False
         time.sleep(3)
-    return put_secret(tok, repo, "BUILD_SSH_KEY", os.environ["BUILD_SSH_KEY"]) and put_secret(tok, repo, "PACK_PASS", os.environ["PACK_PASS"])
+    ok = put_secret(tok, repo, "BUILD_SSH_KEY", os.environ["BUILD_SSH_KEY"]) and put_secret(tok, repo, "PACK_PASS", os.environ["PACK_PASS"])
+    # مفتاح الإصدار + مفتاح الختم: لازم يكونوا في مستودع البناء عشان التوقيع الصح
+    for _n in ("KS_B64", "KS_PASS", "SEAL_KEY"):
+        _v = os.environ.get(_n)
+        if _v: ok = put_secret(tok, repo, _n, _v) and ok
+    return ok
 
 def try_repo(tok, repo):
     if not ensure(tok, repo): print(f"skip {repo}: not ready", file=sys.stderr); return None
