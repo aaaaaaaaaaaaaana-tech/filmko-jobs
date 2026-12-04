@@ -61,11 +61,18 @@ jobs:
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq ffmpeg aria2 >/dev/null
           mkdir -p work; SRC=work/src.bin
+          # akwam hands out a download PAGE; the direct link inside it expires in minutes, so every runner resolves its own fresh one
+          case "$URL" in
+            *akwam.ss/download/*)
+              FRESH="$(curl -sSLk --max-time 60 -A "filmko-fetch/1.0" -e "${REFERER:-https://akwam.ss/}" "$URL" | grep -oE 'https://[a-z0-9.]*dl365s\.com/[^"<> ]+\.(mp4|mkv|m4v)' | head -1)"
+              if [ -n "$FRESH" ]; then echo "$FRESH" | _mask; URL="$FRESH"; echo "fresh direct link resolved"; else echo "no direct link found on the page"; fi
+              ;;
+          esac
           got=0
           while IFS= read -r u; do
             [ -n "$u" ] || continue
             rm -f "$SRC"
-            if aria2c -x16 -s16 -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K --file-allocation=none --summary-interval=60 --check-certificate=true ${REFERER:+--referer="$REFERER"} -d work -o src.bin "$u" && [ -s "$SRC" ]; then got=1; break; fi
+            if aria2c -x16 -s16 -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K --file-allocation=none --summary-interval=60 --check-certificate=true ${REFERER:+--referer="$REFERER"} -d work -o src.bin "$u" && [ -s "$SRC" ] || { rm -f "$SRC"; aria2c -x16 -s16 -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K --file-allocation=none --summary-interval=60 --check-certificate=false ${REFERER:+--referer="$REFERER"} -d work -o src.bin "$u" && [ -s "$SRC" ]; }; then got=1; break; fi
           done < <(printf '%s\n' "$URL"; printf '%s\n' "${SOURCES:-}")
           [ "$got" = 1 ] || { echo "download failed"; exit 1; }
           H="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$SRC" | head -n1 | tr -d '\r')"
