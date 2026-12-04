@@ -257,6 +257,11 @@ def src_key(url):
         m = re.search(r"/(\d{2,})(?:/|$)", url or "")
         if m:
             ident = m.group(1)
+    if not ident:
+        # مصدر جديد بلينك من غير رقم: مفتاح التكرار من مسار الرابط نفسه (من غير اسم الدومين أو الباراميترز)
+        path = re.sub(r"^https?://[^/]+", "", url or "").split("?")[0].split("#")[0].rstrip("/")
+        if len(path) > 1:
+            ident = "p" + hashlib.sha1(path.encode()).hexdigest()[:14]
     return src, ident
 
 
