@@ -1,0 +1,28 @@
+name: fleet tools
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  s:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      B: ${{ secrets.GH_RD1 }}
+      C: ${{ secrets.GH_RD2 }}
+      D: ${{ secrets.GH_RD3 }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: push the current tools/ and workflows to the 3 worker repos (queues and secrets untouched)
+        run: |
+          set -u
+          for t in "$B" "$C" "$D"; do echo "::add-mask::$t"; done
+          WF="fetch encode_seg encode_part enc publish_ext ext_watch seg_watch redo_drain ext_rescue"
+          one() { local repo="$1" tok="$2" d; d=$(mktemp -d)
+            git clone -q "https://x:$tok@github.com/$repo" "$d/r" || { echo "clone failed $repo"; return; }
+            q=$(cat "$d/r/tools/redo_queue.tsv" 2>/dev/null || true)
+            rm -rf "$d/r/tools"; cp -r tools "$d/r/tools"; printf '%s\n' "$q" > "$d/r/tools/redo_queue.tsv"
+            for w in $WF; do cp ".github/workflows/$w.yml" "$d/r/.github/workflows/$w.yml"; done
+            ( cd "$d/r" && git config user.name bot && git config user.email bot@users.noreply.github.com && git add -A && git commit -qm "tools update" && git push -q origin HEAD:main ) && echo "updated $repo" || echo "nothing/failed $repo"; }
+          one mostafaahmed-gif/filmko-pipeline "$C"
+          one adelelhanafe51-design/filmko-pipeline "$B"
+          D_OWN=$(GH_TOKEN="$D" gh api user -q .login); one "$D_OWN/filmko-pipeline" "$D"
