@@ -745,6 +745,8 @@ def take_series(info, sec):
         log("   ! مفيش حلقات مقروءة من صفحة المسلسل:", info["title"])
         return "none"
     meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
+    if not meta:
+        log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- المسلسل هيتنشر بالاسم بس، بدون بوستر/وصف/تقييم/كاست")
     item_id, how = find_series_doc(info, meta)
     k = cat_key(info["title"], info["year"], info["kind"])
     if item_id:
@@ -947,6 +949,10 @@ def take_generic(page_url, sig, sec):
     if not fs_claim(k):
         log("   = حارس تاني أخد نفس العمل:", info["title"])
         return "dup"
+    gmeta = tmdb_meta(info["title"], info["year"], info["kind"])
+    if not gmeta:
+        log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- هيتنشر بالاسم بس، بدون بوستر/وصف/تقييم/كاست")
+    make_title("ak" + k[:10], info, gmeta, sec)
     if not dispatch("ak" + k[:10], link, page_url):
         fs_unclaim(k)
         return "err"
