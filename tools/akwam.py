@@ -401,17 +401,31 @@ def to_ar(text):
     if not t or re.search(r"[\u0600-\u06FF]", t):
         return text or ""
     import urllib.parse as _up, urllib.request as _ur
+    def _get(u):
+        with _ur.urlopen(u, timeout=20) as f:
+            return json.loads(f.read().decode())
+    def _one(c):
+        for cl in ("at", "gtx"):
+            try:
+                o = "".join(x[0] for x in _get("https://translate.googleapis.com/translate_a/single?client=%s&sl=auto&tl=ar&dt=t&q=%s" % (cl, _up.quote(c)))[0])
+                if re.search(r"[\u0600-\u06FF]", o): return o
+            except Exception:
+                pass
+        o = ""
+        for m in re.findall(r"[\s\S]{1,450}(?:[.!?\n]|$)", c) or [c]:
+            try:
+                x = _get("https://api.mymemory.translated.net/get?langpair=en|ar&q=" + _up.quote(m))["responseData"]["translatedText"]
+            except Exception:
+                return ""
+            if not re.search(r"[\u0600-\u06FF]", x or ""): return ""
+            o += x + " "
+        return o.strip()
     out = ""
     for ch in re.findall(r"[\s\S]{1,1200}(?:[.!?\n]|$)", t) or [t]:
-        ok = False
-        for _ in range(3):
-            try:
-                with _ur.urlopen("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=" + _up.quote(ch), timeout=20) as f:
-                    out += "".join(x[0] for x in json.loads(f.read().decode())[0]); ok = True; break
-            except Exception:
-                time.sleep(1.5)
-        if not ok:
+        o = _one(ch)
+        if not o:
             return text
+        out += o + " "
     return out.strip()
 
 

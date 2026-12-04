@@ -3,20 +3,21 @@
 import { fsToken, fsClient, sealEnc, sealDec, sv, iv } from './fs.mjs';
 const AR = /[\u0600-\u06FF]/;
 const hasLat = (t) => /[A-Za-z]{3}/.test(String(t || ''));
+const G = (c) => (cl) => fetch('https://translate.googleapis.com/translate_a/single?client=' + cl + '&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(c)).then(async (r) => { if (!r.ok) throw new Error(r.status); const j = await r.json(); return (j[0] || []).map((x) => x[0]).join(''); });
+async function one(c) {
+  for (const cl of ['at', 'gtx']) { try { const o = await G(c)(cl); if (o && AR.test(o)) return o; } catch {} }
+  let out = '';
+  for (const m of c.match(/[\s\S]{1,450}(?:[.!?\n]|$)/g) || [c]) {
+    try { const r = await fetch('https://api.mymemory.translated.net/get?langpair=en|ar&q=' + encodeURIComponent(m)); const j = await r.json(); const t = j?.responseData?.translatedText; if (!t || !AR.test(t)) return ''; out += t + ' '; } catch { return ''; }
+  }
+  return out.trim();
+}
 export async function toAr(text) {
   const t = String(text || '').trim(); if (!t) return '';
   const parts = t.match(/[^.!?؟\n]+[.!?؟]*\s*/g) || [t]; const chunks = []; let cur = '';
   for (const p of parts) { if ((cur + p).length > 1200) { chunks.push(cur); cur = ''; } cur += p; } if (cur) chunks.push(cur);
   let out = '';
-  for (const c of chunks) {
-    for (let a = 0; a < 3; a++) {
-      try {
-        const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ar&dt=t&q=' + encodeURIComponent(c));
-        if (!r.ok) throw new Error(r.status);
-        const j = await r.json(); out += (j[0] || []).map((x) => x[0]).join(''); break;
-      } catch { await new Promise((r) => setTimeout(r, 1500)); if (a === 2) return ''; }
-    }
-  }
+  for (const c of chunks) { const o = await one(c); if (!o) return ''; out += o + ' '; }
   return out.trim();
 }
 const ids = process.argv.slice(2);
