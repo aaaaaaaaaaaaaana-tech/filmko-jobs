@@ -123,7 +123,7 @@ index 352b046..9ae1db5 100644
          id = id,
          season = m.n("season").toInt(),
 diff --git a/app/src/main/java/com/filmko/app/Repo.kt b/app/src/main/java/com/filmko/app/Repo.kt
-index 6546c35..619d23f 100644
+index 6546c35..c90b1aa 100644
 --- a/app/src/main/java/com/filmko/app/Repo.kt
 +++ b/app/src/main/java/com/filmko/app/Repo.kt
 @@ -55,7 +55,13 @@ object Repo {
@@ -149,10 +149,10 @@ index 6546c35..619d23f 100644
      val fromCache = kotlinx.coroutines.flow.MutableStateFlow(false)
  
 +    /** الكتالوج الاحتياطي (Firestore فاضي/واقف). Firestore بيستبدله أول ما يرجع. */
-+    private fun staticTitles() {
++    private fun staticTitles(force: Boolean = false) {
 +        try {
 +            val l = Static.titles() ?: return
-+            if (loaded.value && titles.value.isNotEmpty() && !fromCache.value) return
++            if (!force && loaded.value && titles.value.isNotEmpty() && !fromCache.value) return
 +            titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
 +            fromCache.value = true; loaded.value = true; loadError.value = false
 +        } catch (_: Throwable) { }
@@ -161,7 +161,7 @@ index 6546c35..619d23f 100644
      fun startTitles() {
          reg?.remove()
          reg = db.collection("titles").orderBy("createdAt", Query.Direction.DESCENDING).limit(limit)
-@@ -73,12 +90,25 @@ object Repo {
+@@ -73,12 +90,26 @@ object Repo {
                      retryN = 0
                      fromCache.value = s.metadata.isFromCache
                      val l = s.documents.mapNotNull { it.toTitle() }
@@ -172,6 +172,7 @@ index 6546c35..619d23f 100644
 +                    // والصفحة مليانة، نكبّر الحد تلقائياً (نفس فعل "عرض المزيد") لحد ما الأقسام تتعبى، بدون ضغط زر
 +                    if (!s.metadata.isFromCache) autoMore = 0
 +                    val pubN = l.count { it.published }
++                    if (pubN == 0) { kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { staticTitles(true) } }
 +                    if (l.size >= limit && pubN < 48 && limit < 900L && autoMore < 8) {
 +                        autoMore++; limit += 120
 +                        kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(300); startTitles() }
@@ -188,7 +189,7 @@ index 6546c35..619d23f 100644
                      // إعادة المحاولة بتأخير متزايد (3 ث ثم 6 ثم 12 ... بحد أقصى دقيقة)
                      val wait = minOf(60_000L, 3_000L shl minOf(retryN, 5)); retryN++
                      kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(wait); startTitles() }
-@@ -140,13 +170,17 @@ object Repo {
+@@ -140,13 +171,17 @@ object Repo {
      }
  
      fun episodes(titleId: String): Flow<List<Episode>> = callbackFlow {
