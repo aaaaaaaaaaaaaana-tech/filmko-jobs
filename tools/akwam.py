@@ -377,7 +377,7 @@ def dispatch(item_id, url, referer="", doc_path=""):
     if DRY:
         log("    [dry] dispatch", item_id, url[:70], doc_path)
         return True
-    ins = {"id": item_id, "url": url}
+    ins = {"id": item_id, "url": url, "detach": "1"}   # fetch يخرج بعد توزيع الشرائح (seg_watch بيكمل) فمايمسكش slot
     if doc_path:
         ins["doc_path"] = doc_path     # حلقة مسلسل: النشر بيكتب على مستند الحلقة، مش مستند العمل
     if PRIO:
