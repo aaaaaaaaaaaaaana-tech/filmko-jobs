@@ -216,6 +216,27 @@ def cat_key(title, year, kind):
     return hashlib.sha1(("%s|%s|%s" % (norm(title), year or "", kind)).encode()).hexdigest()[:20]
 
 
+def src_key(url):
+    """مفتاح المصدر الفريد للعمل: (اسم المصدر + معرّف العمل في المصدر).
+    أكوام: الرقم في المسار (/movie/11421/... أو /series/5743/...). المفتاح ده مش بيتغيّر لو
+    المصدر غيّر الاسم، فإعادة التشغيل بتحدّث نفس المستند وماتعملش نسخة تانية."""
+    host = re.sub(r"^https?://([^/]+).*$", r"\1", url or "")
+    src = "akwam" if "akwam" in host else (host.split(".")[0] or "src")
+    ident = ""
+    m = re.search(r"/(?:movie|movies|series|episode|watch|film|post)/(\d+)", url or "")
+    if m:
+        ident = m.group(1)
+    else:
+        m = re.search(r"/(\d{2,})(?:/|$)", url or "")
+        if m:
+            ident = m.group(1)
+    return src, ident
+
+
+def srckey_path(src, ident):
+    return "srckey/" + hashlib.sha1(("%s:%s" % (src, ident)).encode()).hexdigest()[:20]
+
+
 def listing(base, sec, page):
     """روابط الأعمال في صفحة قسم + آخر صفحة"""
     u = base + SEC[sec] + "&page=%d" % page
@@ -577,9 +598,20 @@ def reconcile():
 
 def take(info, sec):
     """عمل واحد: كتالوج → أعلى جودة → تأكيد الملف → إرسال للمهام"""
+    # 1) مفتاح المصدر الأول: نفس العمل من نفس المصدر = نفس المستند، مهما اتغيّر اسمه
+    src, ident = src_key(info.get("url", ""))
+    spath = srckey_path(src, ident) if ident else ""
+    if spath:
+        prev = fs_get_fields(spath)
+        if prev.get("titleId"):
+            log("   = نفس عمل المصدر (%s #%s) — موجود، تحديث مش إنشاء" % (src, ident))
+            return "dup"
+    # 2) مفتاح الاسم/السنة كخط دفاع تاني
     k = cat_key(info["title"], info["year"], info["kind"])
     if fs_get_fields("catalog/" + k):
         log("   = مكرر:", info["title"], info["year"], "— اتاخد قبل كده")
+        if spath and ident:
+            fs_set(spath, {"src": src, "ident": ident, "at": int(time.time() * 1000)})
         return "dup"
     if not info["dls"]:
         log("   ! مفيش صفحات تحميل:", info["title"])
@@ -612,6 +644,9 @@ def take(info, sec):
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
                             "src": sec, "link": link, "page": best["page"], "size": size,
                             "at": int(time.time() * 1000), "state": "queued"})
+    if spath and ident:
+        fs_set(spath, {"src": src, "ident": ident, "titleId": item_id,
+                       "name": info["title"], "at": int(time.time() * 1000)})
     log("   + اتاخد:", info["title"], info["year"], "—", round(size / 1048576), "MB —", link[:60])
     return "new"
 
