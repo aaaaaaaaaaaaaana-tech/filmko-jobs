@@ -1,0 +1,31 @@
+name: backup to telegram
+run-name: backup to telegram (encrypted content copy + restore check)
+on:
+  workflow_dispatch:
+    inputs:
+      file: { description: "path in aaaaaaaaaaaaaana-tech/filmko-backup-4", default: "backups/content-20261204160526.enc" }
+permissions:
+  contents: read
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT }}
+      BOT: ${{ secrets.TG_BOT_TOKEN }}
+      CHAT: ${{ secrets.TG_CHAT_ID }}
+    steps:
+      - name: fetch, send to Telegram storage, download back, compare
+        run: |
+          set -eu
+          F="${{ inputs.file }}"
+          gh api -H "Accept: application/vnd.github.raw" "repos/aaaaaaaaaaaaaana-tech/filmko-backup-4/contents/$F" > orig.enc
+          A=$(sha256sum orig.enc | cut -d' ' -f1); echo "orig bytes $(wc -c < orig.enc) sha ${A:0:12}"
+          N="backup-$(basename "$F")"
+          R=$(curl -s -F chat_id="$CHAT" -F document=@orig.enc -F caption="$N" "https://api.telegram.org/bot$BOT/sendDocument")
+          echo "$R" | jq -c '{ok,mid:.result.message_id,size:.result.document.file_size}'
+          FID=$(echo "$R" | jq -r '.result.document.file_id // empty'); [ -n "$FID" ] || { echo "send failed"; exit 1; }
+          P=$(curl -s "https://api.telegram.org/bot$BOT/getFile?file_id=$FID" | jq -r '.result.file_path')
+          curl -s -o back.enc "https://api.telegram.org/file/bot$BOT/$P"
+          B=$(sha256sum back.enc | cut -d' ' -f1)
+          [ "$A" = "$B" ] && echo "TELEGRAM_COPY_VERIFIED same sha ${B:0:12} size $(wc -c < back.enc)" || { echo "MISMATCH"; exit 1; }
