@@ -130,7 +130,7 @@ def main():
         if path: cmd += ["-f", f"doc_path={path}"]
         ready.append((-1 if "prio" in (json.loads(rel.stdout).get("body") or "") else (1 if path else (0 if age < 300 else 2)), age, vid, cmd))
     # tier 0: freshly merged films (release < 300 min old, e.g. detached films), tier 1: series episodes, tier 2: the rest; FIFO inside a tier; only PUB_CAP publishes run at once
-    for _p, _a, vid, cmd in sorted(ready, key=lambda x: (x[0], x[1] if x[0] == 0 else -x[1])):
+    for _p, _a, vid, cmd in sorted(ready, key=lambda x: (x[0], 0 if x[0] == 1 else (x[1] if x[0] == 0 else -x[1]), x[2] if x[0] == 1 else "")):
         is_ep = "doc_path=" in " ".join(cmd)
         if is_ep and active_ep >= EP_CAP: print(vid, f"deferred: {active_ep} episode publishes active (episode cap {EP_CAP})"); continue
         if not is_ep and active >= PUB_CAP: print(vid, f"deferred: {active} film publishes active (cap {PUB_CAP})"); continue
