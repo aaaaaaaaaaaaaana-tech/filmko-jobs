@@ -40,5 +40,5 @@
       "module": "adapters.generic"
     }
   ],
-  "series_enabled": false
+  "series_enabled": true
 }
