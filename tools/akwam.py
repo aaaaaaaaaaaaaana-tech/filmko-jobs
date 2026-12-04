@@ -1304,6 +1304,21 @@ def main():
 
     log("حارس الجديد" + ("" if akwam_src else " — مصدر متعلم: " + str(sig.get("host"))))
     total_new, seen = 0, 0
+    CAP = min(MAX_ITEMS, 3)    # أقصى 3 أعمال جديدة في الدورة: بيمنع تزاحم المكنات
+    if akwam_src and _series_on() and not os.environ.get("ONLY_URL"):
+        # أولوية للمسلسلات الناقصة (موسم/حلقات لسه ما نزلتش بالترتيب) قبل أي فيلم جديد
+        for _, f in (fs_query("catalog") or []):
+            if total_new >= CAP:
+                break
+            if str(f.get("kind")) != "series" or not f.get("page"):
+                continue
+            try:
+                info = item_info(str(f.get("page")))
+                if info and take(info, "as") == "new":
+                    total_new += 1
+                    log("   (أولوية مسلسل ناقص)", info["title"])
+            except Exception as e:
+                log("   ! مسلسل ناقص:", str(e)[:80])
     if not akwam_src:
         for sec in [k for k in SEC if (c.get("s_" + k) is True or c.get("s_" + k) == "true")]:
             for u in generic_pages(base, sig, MAX_PAGES):
@@ -1326,8 +1341,11 @@ def main():
             if os.environ.get("ONLY_URL"):   # تجربة: الحارس التلقائي يعالج عمل واحد بعينه بس
                 ids = [os.environ["ONLY_URL"]] if (sec == list(SEC)[0] and page == 1) else []
             log(" ", SEC_AR[sec], "صفحة", page, "—", len(ids), "عمل")
-            for u in ids:
-                if total_new >= MAX_ITEMS:
+            for ui, u in enumerate(ids):
+                if total_new >= CAP:
+                    left = len(ids) - ui
+                    log("   = متأجل لحد الدورة الجاية: %d عمل (الحد %d أعمال جديدة في الدورة)" % (left, CAP))
+                    applog("defer-%d" % int(time.time() // 600), "متأجل لحد الدورة الجاية: %d عمل (الحد %d في الدورة)" % (left, CAP))
                     break
                 seen += 1
                 try:
@@ -1339,7 +1357,7 @@ def main():
                 except Exception as e:
                     log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
                 time.sleep(0.5)
-            if total_new >= MAX_ITEMS or page >= last:
+            if total_new >= CAP or page >= last:
                 break
     cfg_set(lastAt=int(time.time() * 1000), lastSeen=seen, lastAdded=total_new,
             lastNote="" if total_new else "مفيش جديد", health=int(time.time() * 1000))
