@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: watch
         run: |
+          set +e
           set -u
           MAIN="$GITHUB_REPOSITORY"
           R=("$MAIN"); T=("$GH_TOKEN")
@@ -41,7 +42,7 @@ jobs:
           while [ "$(date +%s)" -lt "$end" ]; do
             DETS="$(gh release list -L 100 --json tagName,createdAt -q '.[]|select(.tagName|startswith("det-"))|"\(.tagName) \(.createdAt|fromdateiso8601)"' 2>/dev/null || true)"
             if [ -z "$DETS" ]; then idle=$((idle+1)); [ "$idle" -ge 3 ] && break; sleep 20; continue; fi
-            idle=0; now=$(date +%s)
+            idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
             while read -r dtag dts; do
               [ -n "$dtag" ] || continue
               vid="${dtag#det-}"; TAG="v-$vid"
