@@ -151,7 +151,7 @@ def fs_get_fields(path):
     return out
 
 
-DEFAULTS = {"on": False, "oldOn": False, "nameOn": False,
+DEFAULTS = {"on": True, "oldOn": False, "nameOn": True,
             "url1": "https://akwam.ss", "url2": "https://akwam.ss", "url3": "https://akwam.ss",
             "s_am": True, "s_fm": True, "s_as": True, "s_fs": True, "oldPages": "{}"}
 
