@@ -310,7 +310,7 @@ else
 fi
 # post-write check: the stored k must decode to exactly 32 bytes
 vcode="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "$FS/vkeys/$ID")"
-got_len="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/vkeys/$ID" | jq -r '.fields.k.stringValue // empty' | base64 -d 2>/dev/null | wc -c)"
+got_len="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/vkeys/$ID" | jq -r '.fields.k.stringValue // empty' | base64 -d 2>/dev/null | wc -c || true)"
 if [ "$vcode" = 429 ] && [ -n "$KEY2_OK" ]; then got_len=32; echo "vkeys read-back skipped (reads 429); write from key2 succeeded"; fi
 [ "$got_len" = "32" ] || { echo "ABORT: post-write check failed - vkeys/$ID.k does not decode to 32 bytes"; exit 1; }
 echo "vkeys/$ID verified: k decodes to 32 bytes"
