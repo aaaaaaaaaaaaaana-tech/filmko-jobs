@@ -1,0 +1,30 @@
+name: catalog
+run-name: catalog ${{ inputs.mode }} ${{ inputs.title_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "full | one", required: false, default: "full" }
+      title_id: { required: false, default: "" }
+      work_id: { required: false, default: "" }
+  schedule:
+    - cron: "7 */3 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: catalog
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: export (static catalog the app reads when Firestore is unavailable)
+        run: node tools/catalog_export.mjs "${{ inputs.mode || 'full' }}" "${{ inputs.title_id }}" "${{ inputs.work_id }}"
+      - name: deploy to Firebase Hosting (/cat/, free, no Firestore quota)
+        run: python3 tools/catalog_deploy.py

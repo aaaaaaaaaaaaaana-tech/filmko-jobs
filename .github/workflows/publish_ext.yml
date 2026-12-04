@@ -87,6 +87,10 @@ jobs:
         if: always()
         continue-on-error: true
         run: gh workflow run poster_host.yml -R "$GITHUB_REPOSITORY" -f id="${{ inputs.title_id }}" >/dev/null 2>&1 || true
+      - name: static catalog for the app fallback (one work, few reads)
+        if: always()
+        continue-on-error: true
+        run: gh workflow run catalog.yml -R "$GITHUB_REPOSITORY" -f mode=one -f title_id="${{ inputs.title_id }}" -f work_id="${{ inputs.id }}" >/dev/null 2>&1 || true
       - name: wake ext-watch (starts any publish deferred by the concurrency cap)
         if: always()
         run: gh workflow run ext_watch.yml -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
