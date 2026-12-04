@@ -1,6 +1,8 @@
 name: poster host
 run-name: poster host ${{ inputs.id }}
 on:
+  schedule:
+    - cron: "55 3 * * *"
   workflow_dispatch:
     inputs:
       id: { description: "title id (empty = all published)", required: false, default: "" }

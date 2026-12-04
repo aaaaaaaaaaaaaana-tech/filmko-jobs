@@ -56,7 +56,7 @@ for r in rels:
     if sum(1 for x in mine if x.get("conclusion") == "failure") >= 3:
         alert(i, "publish_ext", "publish_failed_3x", "النشر فشل 3 مرات وواقف: محتاج تدخل"); continue
     alert(i, "publish_ext", "stalled_unpublished", "العمل جاهز ومشفّر لكن النشر ما اتشغلش بقاله أكتر من 30 دقيقة")
-for d in listdocs("pjstatus"):
+for d in [x for x in (get("pjstatus/" + _r["tagName"][2:]) for _r in rels if _r.get("tagName", "").startswith("v-")) if x]:
     f = d.get("fields", {}); i = d["name"].split("/")[-1]
     if f.get("state", {}).get("stringValue") == "running" and f.get("stage", {}).get("stringValue") in ("fetch", "enc"):
         ts = f.get("at", {}).get("timestampValue", "")[:19] + "Z"

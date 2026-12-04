@@ -8,7 +8,8 @@ const mode = process.argv[2], ONLY = process.argv[3] || '';
 const SITE = process.env.SITE || 'filmko-main', BASE = `https://${SITE}.web.app/p/`;
 const { token, project } = await fsToken(process.env.FIREBASE_SA);
 const db = fsClient(token, project);
-const list = await fetch(`https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/titles?pageSize=300`, { headers: { Authorization: 'Bearer ' + token } }).then((r) => r.json());
+const _u = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/titles`;
+const list = ONLY ? await fetch(`${_u}/${ONLY}`, { headers: { Authorization: 'Bearer ' + token } }).then((r) => r.json()).then((d) => ({ documents: d.name ? [d] : [] })) : await fetch(`${_u}?pageSize=300`, { headers: { Authorization: 'Bearer ' + token } }).then((r) => r.json());
 async function dl(u, retries = 3) {
   for (let i = 0; i < retries; i++) {
     try { const r = await fetch(u, { signal: AbortSignal.timeout(25000) }); const ct = r.headers.get('content-type') || ''; const b = Buffer.from(await r.arrayBuffer());

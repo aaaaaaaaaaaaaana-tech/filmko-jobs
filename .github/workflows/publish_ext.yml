@@ -82,11 +82,12 @@ jobs:
         continue-on-error: true
         env:
           HIDE: "1"
+        if: ${{ false }}   # Firestore read quota: the per-publish gate already checks the work; the full audit runs once a day (title_audit.yml)
         run: node tools/title_audit.mjs 2>&1 | tail -12
       - name: host posters on our Firebase Hosting (serialized, idempotent)
         if: always()
         continue-on-error: true
-        run: gh workflow run poster_host.yml -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
+        run: gh workflow run poster_host.yml -R "$GITHUB_REPOSITORY" -f id="${{ inputs.title_id }}" >/dev/null 2>&1 || true
       - name: wake ext-watch (starts any publish deferred by the concurrency cap)
         if: always()
         run: gh workflow run ext_watch.yml -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true

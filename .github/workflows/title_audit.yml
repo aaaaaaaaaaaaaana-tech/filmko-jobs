@@ -1,6 +1,8 @@
 name: title audit
 run-name: title audit hide=${{ inputs.hide }}
 on:
+  schedule:
+    - cron: "45 3 * * *"
   workflow_dispatch:
     inputs:
       fix: { description: "1 = repair broken posters from TMDb", required: false, default: "0" }
@@ -14,7 +16,7 @@ jobs:
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
-      HIDE: ${{ inputs.hide }}
+      HIDE: ${{ inputs.hide || '1' }}
       FIX: ${{ inputs.fix }}
       TMDB_KEY: ${{ secrets.TMDB_KEY }}
     steps:

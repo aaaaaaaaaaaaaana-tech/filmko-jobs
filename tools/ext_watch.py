@@ -39,24 +39,37 @@ def main():
     base = f"https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/documents"
     server_items = set()  # server-owned jobs: no app 'first chance' wait
     work = {}  # id -> (title_id, doc_path or "")
-    title_ids = []
-    for td in docs(base + "/titles", t):
-        tid = td["name"].split("/")[-1]
-        title_ids.append(tid)
-        for i in ids_of(td): work.setdefault(i, (tid, ""))
-        for ed in docs(base + f"/titles/{tid}/episodes", t):
-            for i in ids_of(ed): work.setdefault(i, (tid, f"titles/{tid}/episodes/" + ed["name"].split("/")[-1]))
-    # works the guards take by themselves (akwam etc.): no queue job and no app job owns them, and their
-    # sealed title doc carries no plain id, so the readiness signal is the encrypted release v-<title id>
-    # the fetch job just created. Without this a guard's download never reaches the app.
-    for tid in title_ids:
-        if tid in work: continue
-        if gh("release", "view", f"v-{tid}", "-R", REPO, "--json", "createdAt").returncode == 0:
-            work[tid] = (tid, "")
-            server_items.add(tid)
+    # Firestore reads are a daily quota: look only at works that have a release on GitHub (free to list). No release, no reads.
+    try: _rl = json.loads(gh("release", "list", "-R", REPO, "-L", "200", "--json", "tagName").stdout or "[]")
+    except Exception: _rl = []
+    ids = {r["tagName"][2:] for r in _rl if r.get("tagName", "").startswith("v-")}
+    _EPRX = re.compile(r"^(ak[a-z0-9]{10})(s[0-9]{2}e[0-9]{3})$"); _FILM = re.compile(r"^ak[a-z0-9]{10}$")
+    other = sorted(i for i in ids if not _EPRX.match(i) and not _FILM.match(i))
+    if other:
+        for td in docs(base + "/titles", t):
+            tid = td["name"].split("/")[-1]
+            for i in ids_of(td): work.setdefault(i, (tid, ""))
+            if tid.startswith("ak"): continue
+            for ed in docs(base + f"/titles/{tid}/episodes", t):
+                for i in ids_of(ed): work.setdefault(i, (tid, f"titles/{tid}/episodes/" + ed["name"].split("/")[-1]))
+    for i in sorted(ids):
+        if i in work: continue
+        if _FILM.match(i):
+            try: fs(base + "/titles/" + i, t)
+            except Exception: continue
+            work[i] = (i, ""); server_items.add(i)
+        elif _EPRX.match(i):
+            try: f = fs(base + "/pjstatus/" + i, t).get("fields", {})
+            except Exception: continue
+            if f.get("stage", {}).get("stringValue") == "fetch" and f.get("state", {}).get("stringValue") == "ok":
+                m = _EPRX.match(i); work.setdefault(i, (m.group(1), "titles/%s/episodes/%s" % (m.group(1), m.group(2)))); server_items.add(i)
     # server-owned queue jobs: fetch finished ok -> publish even if no phone linked the title (phone-independent)
     try:
-        for pd in docs(base + "/pjstatus", t):
+        _pds = []
+        for _i in other:
+            try: _pds.append(fs(base + "/pjstatus/" + _i, t))
+            except Exception: pass
+        for pd in _pds:
             f = pd.get("fields", {}); item = pd["name"].split("/")[-1]
             if f.get("stage", {}).get("stringValue") != "fetch" or f.get("state", {}).get("stringValue") != "ok": continue
             jid = f.get("jobId", {}).get("stringValue", "")
@@ -86,6 +99,7 @@ def main():
         for job in jobs:
             tid = job.get("titleId", "")
             if not tid or not job.get("auto") or job.get("metaState") != "done": continue
+            if not any(it.get("id", "") in ids for it in job.get("items", [])): continue
             try: fs(base + "/titles/" + tid, t)
             except Exception: continue
             for it in job.get("items", []):
