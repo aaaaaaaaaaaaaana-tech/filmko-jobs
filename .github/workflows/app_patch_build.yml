@@ -23,7 +23,7 @@ jobs:
           printf '%s\n' "$K" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null
           git clone --depth 1 --branch "${{ inputs.ref || 'wip-app-parts' }}" git@github.com:adelelhanafe51-design/filmko-source.git src
-          cd src && git log -1 --format='base %h %s' && git apply --whitespace=nowarn "$GITHUB_WORKSPACE/tools/${{ inputs.patch || 'app_2.8.58.patch' }}" && git status --short | head -20
+          cd src && git log -1 --format='base %h %s' && git apply --whitespace=nowarn "$GITHUB_WORKSPACE/tools/${{ inputs.patch || 'app_2.8.59.patch' }}" && git status --short | head -20
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
