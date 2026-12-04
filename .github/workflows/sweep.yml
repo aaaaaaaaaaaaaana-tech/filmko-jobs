@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "37 1 * * *"
   workflow_dispatch:
+    inputs:
+      manual:
+        description: JSON list of items deleted by hand to record in the log
+        required: false
+        default: ''
 permissions:
   contents: write
   actions: write
@@ -19,6 +24,7 @@ jobs:
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
       GH_MAIN_TOKEN: ${{ secrets.SWEEP_TOKEN || github.token }}
       MAIN_REPO: ${{ github.repository }}
+      MANUAL: ${{ inputs.manual }}
     steps:
       - uses: actions/checkout@v4
       - name: sweep
