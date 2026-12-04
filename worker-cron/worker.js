@@ -186,6 +186,7 @@ async function refreshAppBots(env) {
 
 // The whole list: the app's bots (the ones the user adds) then the Worker's own secrets, deduped by token.
 let CTX = null;
+let CURENV = null;
 // Bot list: a cold isolate reads the last good list from KV (fast) instead of waiting on Firestore; the
 // Firestore refresh then runs in the background (stale-while-revalidate), so a stream never waits on it.
 async function tgBots(env) {
@@ -289,6 +290,26 @@ async function tgManifest(env, ref) {
   return man;
 }
 
+
+// A failed or short read from Telegram is retried (up to 3 tries, 0.3s/0.8s apart) and the file url is resolved again
+// on the retry, so a hiccup mid-stream never reaches the player as an error.
+async function getBytes(part, url, range, i) {
+  let u = url, err = "";
+  for (let a = 0; a < 3; a++) {
+    try {
+      const r = await fetch(u, range ? { headers: { Range: range } } : undefined);
+      if (r.ok) return new Uint8Array(await r.arrayBuffer());
+      err = "HTTP " + r.status;
+    } catch (e) { err = String((e && e.message) || e); }
+    await new Promise((res) => setTimeout(res, a ? 800 : 300));
+    if (part && part.fid) {
+      for (const k of [...TGCACHE.keys()]) if (k.endsWith(":" + part.fid)) TGCACHE.delete(k);
+      try { const nu = await tgUrl(CURENV, part.fid, part.bot); if (nu) u = nu; } catch (_) {}
+    }
+  }
+  throw new Error("part " + i + " " + err);
+}
+
 // Streaming a file that is spread over several Telegram documents must feel like one file: the first
 // bytes go out immediately, the next part is already downloading before the playhead reaches the end of
 // the current one, and the part boundary is never visible to the client.
@@ -303,9 +324,7 @@ function sliceStream(env, parts, start, end) {
   const whole = async (i) => {
     const u = await urlOf(i);
     if (!u) throw new Error("part " + i + " not resolvable");
-    const r = await fetch(u);
-    if (!r.ok) throw new Error("part " + i + " HTTP " + r.status);
-    return new Uint8Array(await r.arrayBuffer());
+    return await getBytes(parts[i], u, null, i);
   };
   return new ReadableStream({
     async pull(ctrl) {
@@ -327,9 +346,7 @@ function sliceStream(env, parts, start, end) {
           const want = Math.min(remaining, part.size - pos, firstChunk ? 1048576 : 4194304);
           const u = await urlOf(idx);
           if (!u) throw new Error("part " + idx + " not resolvable");
-          const r = await fetch(u, { headers: { Range: `bytes=${pos}-${pos + want - 1}` } });
-          if (!r.ok) throw new Error("part HTTP " + r.status);
-          bytes = new Uint8Array(await r.arrayBuffer());
+          bytes = await getBytes(part, u, `bytes=${pos}-${pos + want - 1}`, idx);
         }
         firstChunk = false;
         const out = bytes.length > remaining ? bytes.subarray(0, remaining) : bytes;
@@ -519,7 +536,7 @@ export default {
     }
   },
   async fetch(req, env, ctx) {
-    CTX = ctx;
+    CTX = ctx; CURENV = env;
     const u = new URL(req.url);
     if (u.pathname === "/app.apk") return Response.redirect(await pickApk(), 302);
     if (u.pathname === "/status") {
