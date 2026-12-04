@@ -433,9 +433,20 @@ const APK_MIRRORS = [
   "https://huggingface.co/datasets/maser0000000/filmko-storage/resolve/main/filmko.apk",
   "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk",
 ];
-async function pickApk() {
+async function pickApk(env) {
+  // The mirror that answered last is remembered for 5 minutes: /app.apk is hit by every new install,
+  // and a HEAD to GitHub on each one added a third of a second to a plain redirect.
+  try {
+    if (env && env.STATE) {
+      const c = await env.STATE.get("apk_pick");
+      if (c) { const j = JSON.parse(c); if (Date.now() - j.at < 300000 && APK_MIRRORS.includes(j.url)) return j.url; }
+    }
+  } catch (e) {}
   for (const m of APK_MIRRORS) {
-    try { const r = await fetch(m, { method: "HEAD", redirect: "follow" }); if (r.ok) return m; } catch {}
+    try {
+      const r = await fetch(m, { method: "HEAD", redirect: "follow" });
+      if (r.ok) { try { if (env && env.STATE) await env.STATE.put("apk_pick", JSON.stringify({ at: Date.now(), url: m })); } catch (e) {} return m; }
+    } catch {}
   }
   return APK_MIRRORS[0];
 }
@@ -534,7 +545,7 @@ export default {
   async fetch(req, env, ctx) {
     CTX = ctx; CURENV = env;
     const u = new URL(req.url);
-    if (u.pathname === "/app.apk") return Response.redirect(await pickApk(), 302);
+    if (u.pathname === "/app.apk") return Response.redirect(await pickApk(env), 302);
     if (u.pathname === "/status") {
       const h = (await env.STATE.get("health")) || "{}";
       const t5 = (await env.STATE.get("tick5")) || "0";
