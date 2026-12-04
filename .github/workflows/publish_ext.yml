@@ -78,11 +78,10 @@ jobs:
           . tools/selfheal.sh
           selfheal_on_fail publish_ext.yml
       - name: title audit (hide any published work without full TMDb data from the UI, never deletes)
-        if: always()
+        if: ${{ false }}
         continue-on-error: true
         env:
           HIDE: "1"
-        if: ${{ false }}   # Firestore read quota: the per-publish gate already checks the work; the full audit runs once a day (title_audit.yml)
         run: node tools/title_audit.mjs 2>&1 | tail -12
       - name: host posters on our Firebase Hosting (serialized, idempotent)
         if: always()
