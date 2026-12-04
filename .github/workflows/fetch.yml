@@ -349,7 +349,7 @@ jobs:
                   now=$(date +%s)
                   RUNS=""
                   for i in "${LIVE[@]}"; do
-                    RUNS+="$(ghx "$i" run list -R "${FLEET_R[$i]}" -w encode_seg.yml -L 60 --json databaseId,displayTitle,status,createdAt -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|"\(.displayTitle|split(" ")|last) \(.status) \(.createdAt|fromdateiso8601) \(.databaseId)"' 2>/dev/null || true)"$'\n'
+                    RUNS+="$(ghx "$i" run list -R "${FLEET_R[$i]}" -w encode_seg.yml -L 60 --json databaseId,displayTitle,status,createdAt,startedAt -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|"\(.displayTitle|split(" ")|last) \(.status) \((if ((.startedAt//"")=="") then .createdAt else .startedAt end)|fromdateiso8601) \(.databaseId)"' 2>/dev/null || true)"$'\n'
                   done
                   for ((si=0; si<NSEG; si++)); do
                     printf '%s\n' "$have" | grep -qx "done-$si.txt" && continue
@@ -358,7 +358,7 @@ jobs:
                     info="$(printf '%s\n' "$RUNS" | awk -v k="$si" 'NF && $1==k' | sort -k3 -n | tail -1)"
                     st=""
                     if [ -n "$info" ]; then st="$(printf '%s' "$info" | awk '{print $2}')"; fi
-                    # أي تشغيلة للشريحة دي عايشة أكتر من SLOW ثانية = متعلقة (الـconcurrency جروب بيمنع الجديدة
+                    # أي تشغيلة للشريحة دي شغالة أكتر من SLOW ثانية (من لحظة بدء التشغيل، مش من الطابور) = متعلقة (الـconcurrency جروب بيمنع الجديدة
                     # من إنها تبدأ لحد ما القديمة تتشال) → بنلغيها كلها، مش الأحدث بس.
                     stale="$(printf '%s\n' "$RUNS" | awk -v k="$si" -v now="$now" -v slow="$SLOW" 'NF && $1==k && $2 ~ /^(in_progress|queued|pending|requested|waiting)$/ && (now-$3)>slow {print $4}')"
                     newest_stale=0
