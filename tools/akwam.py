@@ -358,9 +358,9 @@ def tmdb_full(tid, kind):
     story = det.get("overview") or ""
     if not story:
         story = (_tm(base, language="en-US").get("overview") or "")
-    cast = [c.get("name", "") for c in ((det.get("credits") or {}).get("cast") or []) if c.get("name")][:12]
-    if arabic and cast:
-        pass
+    crew = [c for c in ((det.get("credits") or {}).get("cast") or []) if c.get("name") and c.get("id")][:12]
+    cast = [c["name"] for c in crew]
+    cast_ids = [int(c["id"]) for c in crew]
     codes = (det.get("origin_country") or []) if tvk else [c.get("iso_3166_1") for c in (det.get("production_countries") or [])]
     country = "، ".join([CTRY_AR.get(c, c) for c in codes if c][:2])
     yr = (det.get("first_air_date") if tvk else det.get("release_date")) or ""
@@ -368,7 +368,7 @@ def tmdb_full(tid, kind):
             "story": story, "rating": round((det.get("vote_average") or 0), 1),
             "genre": "، ".join([g.get("name", "") for g in (det.get("genres") or []) if g.get("name")]),
             "country": country, "language": LANGS_AR.get(lc, lc), "cast": cast, "tmdb": det.get("id"),
-            "lc": lc, "seasons": (det.get("number_of_seasons") or 0) if tvk else 0,
+            "castIds": cast_ids, "lc": lc, "seasons": (det.get("number_of_seasons") or 0) if tvk else 0,
             "section": ("ar" if arabic else "fo") + ("_series" if tvk else "_movie")}
 
 
@@ -439,6 +439,29 @@ def tmdb_candidates(name):
     return cards
 
 
+def ensure_actors(meta):
+    """بروفايل كل ممثل في actors/<id> (صورة + نبذة + ميلاد) عشان كرت الممثل وصوره يشتغلوا في التطبيق.
+    بيتكتب مرة واحدة: لو المستند موجود مابنلمسوش (مفيش تكرار ولا مسح)."""
+    if DRY or not TMDB:
+        return
+    for pid in (meta.get("castIds") or [])[:12]:
+        try:
+            if fs("actors/%s" % pid):
+                continue
+            pr = _tm("/person/%s" % pid, language="ar")
+            if not pr.get("id"):
+                continue
+            bio = pr.get("biography") or ""
+            if not bio:
+                bio = _tm("/person/%s" % pid, language="en-US").get("biography") or ""
+            photo = ("https://image.tmdb.org/t/p/w185" + pr["profile_path"]) if pr.get("profile_path") else ""
+            doc = {"name": pr.get("name") or "", "photo": photo, "bio": bio[:1500], "birth": pr.get("birthday") or "",
+                   "place": pr.get("place_of_birth") or "", "death": pr.get("deathday") or ""}
+            fs("actors/%s?currentDocument.exists=false" % pid, "PATCH", {"fields": {k: fsv(v) for k, v in doc.items()}})
+        except Exception as e:
+            log("   ! actor", pid, str(e)[:50])
+
+
 def make_title(item_id, info, meta, sec):
     """مدخل التطبيق: مستند titles/<id> مختوم بمفتاح التطبيق، مخفي لحد ما خط الأنابيب ينشر اللينكات."""
     body = {
@@ -456,12 +479,14 @@ def make_title(item_id, info, meta, sec):
         "country": meta.get("country") or "",
         "language": meta.get("language") or "",
         "cast": meta.get("cast") or [],
+        "castIds": meta.get("castIds") or [],
         "quality": "1080p",
         "qn": 0,
     }
     if DRY:
         log("    [dry] title", body["id"], body["name"])
         return True
+    ensure_actors(meta)
     try:
         r = subprocess.run(["node", "tools/akwam_title.mjs"], input=json.dumps(body), text=True,
                            capture_output=True, timeout=120)

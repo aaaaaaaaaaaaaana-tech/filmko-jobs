@@ -30,6 +30,7 @@ const plain = {
   country: w.country || '',
   language: w.language || '',
   cast: Array.isArray(w.cast) ? w.cast.slice(0, 12) : [],
+  castIds: Array.isArray(w.castIds) ? w.castIds.slice(0, 12).map(Number) : [],
   quality: w.quality || '1080p',
   seasons: Number(w.seasons || 0),
   qrOff: false,
