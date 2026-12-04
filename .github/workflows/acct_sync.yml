@@ -19,6 +19,13 @@ jobs:
       TMDB_KEY: ${{ secrets.TMDB_KEY }}
     steps:
       - uses: actions/checkout@v4
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start acct_sync.yml
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
       - run: python3 -m pip install --quiet pynacl
@@ -29,3 +36,11 @@ jobs:
           while IFS='|' read -r r t; do [ -n "$t" ] && echo "::add-mask::$t"; done < /tmp/fleet.txt
           echo "accounts: $(grep -c '|' /tmp/fleet.txt || true)"
           python3 tools/acct_sync.py
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail acct_sync.yml

@@ -19,6 +19,13 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start name_watch.yml
       - name: gate
         run: |
           set -u
@@ -35,3 +42,11 @@ jobs:
           if [ "$ON" = "true" ] && [ -n "$RQ" ] && [ "$ST" = "queued" ]; then
             gh workflow run akwam.yml -R "$GITHUB_REPOSITORY" --ref main -f mode=name && echo "dispatched by-name guard"
           fi
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail name_watch.yml

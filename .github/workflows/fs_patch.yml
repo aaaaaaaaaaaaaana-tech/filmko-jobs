@@ -10,6 +10,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start fs_patch.yml
       - env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           P: ${{ inputs.path }}
@@ -25,3 +32,11 @@ jobs:
             "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/$P?$MASK" -d "$BODY")
           echo "patch -> $code"
           head -c 240 /tmp/o.json; echo
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail fs_patch.yml

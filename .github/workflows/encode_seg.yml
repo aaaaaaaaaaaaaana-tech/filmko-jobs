@@ -43,6 +43,13 @@ jobs:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
     steps:
       - uses: actions/checkout@v5
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start encode_seg.yml
       - name: encode slice
         shell: bash
         run: |
@@ -102,3 +109,11 @@ jobs:
           printf 'ok\n' > "work/done-$IDX.txt"
           gh release upload "$TAG" "work/done-$IDX.txt" --clobber
           echo uploaded
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail encode_seg.yml

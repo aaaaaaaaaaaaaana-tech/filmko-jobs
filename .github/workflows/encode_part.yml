@@ -48,6 +48,13 @@ jobs:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
     steps:
       - uses: actions/checkout@v5
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start encode_part.yml
       - name: encode 1080
         shell: bash
         run: |
@@ -95,3 +102,11 @@ jobs:
           printf 'ok %s\n' "$S" > work/done.txt
           gh release upload "$TAG" work/done.txt --clobber
           echo "uploaded"
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail encode_part.yml

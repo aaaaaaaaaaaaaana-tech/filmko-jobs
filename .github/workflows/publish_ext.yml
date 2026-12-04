@@ -52,6 +52,13 @@ jobs:
       TMDB_KEY: ${{ secrets.TMDB_KEY }}
     steps:
       - uses: actions/checkout@v5
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start publish_ext.yml
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -61,3 +68,11 @@ jobs:
       - name: publish to external storage, verify, register, then clean GitHub
         shell: bash
         run: bash tools/publish_ext.sh
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail publish_ext.yml

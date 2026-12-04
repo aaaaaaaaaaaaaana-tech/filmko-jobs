@@ -16,6 +16,13 @@ jobs:
       PATHS: ${{ inputs.paths }}
     steps:
       - uses: actions/checkout@v4
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start inspect.yml
       - name: read
         run: |
           set -u
@@ -29,3 +36,11 @@ jobs:
               | jq -c '(.fields // .documents // .error.message)' 2>/dev/null | head -c 6000
             echo
           done
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail inspect.yml

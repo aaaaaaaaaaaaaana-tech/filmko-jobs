@@ -61,6 +61,13 @@ jobs:
       PIXELDRAIN_KEY: ${{ secrets.PIXELDRAIN_KEY }}
     steps:
       - uses: actions/checkout@v5
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start fetch.yml
       - name: download and publish
         shell: bash
         run: |
@@ -487,3 +494,11 @@ jobs:
             pjstatus fetch failed unknown "مفتاح التشفير مش متظبط"
             exit 1
           fi
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail fetch.yml

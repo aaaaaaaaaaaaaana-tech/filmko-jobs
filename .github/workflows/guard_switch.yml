@@ -12,6 +12,13 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start guard_switch.yml
       - name: write config/akwam switches
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
@@ -40,3 +47,11 @@ jobs:
             [ "$code" = 200 ] || { head -c 300 /tmp/o.json; exit 1; }
           fi
           jq -c '.fields | {on,oldOn,nameOn}' /tmp/o.json
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail guard_switch.yml

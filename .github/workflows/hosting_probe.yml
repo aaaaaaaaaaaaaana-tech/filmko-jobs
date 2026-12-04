@@ -6,6 +6,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
+      - uses: actions/checkout@v4
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start hosting_probe.yml
       - name: who can deploy
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
@@ -27,3 +35,11 @@ jobs:
           curl -s -H "Authorization: Bearer $TOK" "https://firebasehosting.googleapis.com/v1beta1/projects/$PROJ/sites?pageSize=10" | jq -c '{sites: [.sites[]?.name], error: .error.message}' 2>/dev/null || true
           echo "--- versions of filmko-main"
           curl -s -H "Authorization: Bearer $TOK" "https://firebasehosting.googleapis.com/v1beta1/sites/filmko-main/versions?pageSize=3" | jq -c '{v: [.versions[]? | {name, status, createTime}], error: .error.message}' 2>/dev/null || true
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail hosting_probe.yml

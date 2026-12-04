@@ -18,6 +18,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: self-heal (code version)
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_start app_release.yml
       - name: write config/app
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
@@ -45,3 +52,11 @@ jobs:
             echo "project $PR -> $code"
             [ "$code" = 200 ] || { echo "failed on $PR"; head -c 300 /tmp/o.json; exit 1; }
           done
+      - name: self-heal (retry on latest main)
+        if: failure()
+        env:
+          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
+        run: |
+          set -u
+          . tools/selfheal.sh
+          selfheal_on_fail app_release.yml
