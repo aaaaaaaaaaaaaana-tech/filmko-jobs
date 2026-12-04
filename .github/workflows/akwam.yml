@@ -10,7 +10,7 @@ on:
       max:
         description: "max new items this run"
         required: false
-        default: "12"
+        default: "20"
       force:
         description: "1 = run even if the guard switch is off (for testing)"
         required: false
@@ -34,7 +34,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       MODE: ${{ inputs.mode || 'auto' }}
-      MAX_ITEMS: ${{ inputs.max || '12' }}
+      MAX_ITEMS: ${{ inputs.max || '20' }}
       FORCE: ${{ inputs.force || '0' }}
     steps:
       - uses: actions/checkout@v4
