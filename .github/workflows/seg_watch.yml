@@ -53,7 +53,7 @@ jobs:
               vid="${dtag#det-}"; TAG="v-$vid"
               if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already published: dropping $dtag"; gh release delete "$dtag" --cleanup-tag -y >/dev/null 2>&1 || true; continue; fi
               if [ $(( now - dts )) -gt 14400 ]; then echo "$dtag older than 4h: dropping"; gh release delete "$dtag" --cleanup-tag -y >/dev/null 2>&1 || true; continue; fi
-              gh release download "$dtag" -p det.json -O "/tmp/d-$vid.json" --clobber 2>/tmp/dl.err || { echo "$dtag: det.json download failed: $(head -c 200 /tmp/dl.err)"; continue; }
+              gh release download "$dtag" -R "$MAIN" -p det.json -O "/tmp/d-$vid.json" --clobber 2>/tmp/dl.err || { echo "$dtag: det.json download failed: $(head -c 200 /tmp/dl.err) | view: $(gh release view "$dtag" -R "$MAIN" --json isDraft,isPrerelease,assets -q '[.isDraft,.isPrerelease,(.assets|length)]|@csv' 2>&1 | head -c 120)"; continue; }
               nseg="$(jq -r .nseg "/tmp/d-$vid.json")"; sl="$(jq -r .sl "/tmp/d-$vid.json")"
               segq="$(jq -r .segq "/tmp/d-$vid.json")"; sbr="$(jq -r .sbr "/tmp/d-$vid.json")"
               job="$(jq -r .job_id "/tmp/d-$vid.json")"; item="$(jq -r .item_id "/tmp/d-$vid.json")"
