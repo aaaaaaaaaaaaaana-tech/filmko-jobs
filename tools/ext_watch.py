@@ -138,13 +138,13 @@ def main():
         print("app-jobs scan skipped (hub/pjobs):", e)
     print("candidates:", sorted(work))
     runs = json.loads(gh("run", "list", "-R", REPO, "-w", "publish_ext.yml", "-L", "100", "--json", "displayTitle,status,conclusion,createdAt").stdout or "[]")
-    PUB_CAP = 4  # max concurrent publish-ext runs (queued+running) so they never take all jobs slots
+    PUB_CAP = 6  # max concurrent publish-ext runs (queued+running) so they never take all jobs slots
     ready = []
     _live = [r for r in runs if r["status"] in ("queued", "in_progress", "waiting", "pending")]
     _EP = re.compile(r"\bak[0-9a-f]+s\d+e\d+\b")
     active_ep = sum(1 for r in _live if _EP.search(r.get("displayTitle", "")))   # series episodes: their own reserved slots
     active = len(_live) - active_ep                                                # big films
-    EP_CAP = 4
+    EP_CAP = 6
     for vid, (tid, path) in sorted(work.items()):
         rel = gh("release", "view", f"v-{vid}", "-R", REPO, "--json", "publishedAt,createdAt,body")
         if rel.returncode != 0: print(vid, "skip: release gone"); continue

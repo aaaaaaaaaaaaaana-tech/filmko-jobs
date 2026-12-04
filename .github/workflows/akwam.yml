@@ -24,7 +24,7 @@ on:
         required: false
         default: ""
   schedule:
-    - cron: "17 */2 * * *"   # كل ساعتين، على الدقيقة 17
+    - cron: "7,27,47 * * * *"   # كل 20 دقيقة (أمر المستخدم: أقصى سرعة)
 permissions:
   contents: write
   actions: write
