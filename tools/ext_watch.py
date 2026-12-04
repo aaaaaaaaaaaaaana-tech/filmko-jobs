@@ -111,6 +111,8 @@ def main():
     runs = json.loads(gh("run", "list", "-R", REPO, "-w", "publish_ext.yml", "-L", "100", "--json", "displayTitle,status,conclusion").stdout or "[]")
     PUB_CAP = 4  # max concurrent publish-ext runs (queued+running) so they never take all jobs slots
     ready = []
+    try: PRIO = set(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'publish_priority.txt')).read().split())
+    except Exception: PRIO = set()
     active = sum(1 for r in runs if r["status"] in ("queued", "in_progress", "waiting", "pending"))
     for vid, (tid, path) in sorted(work.items()):
         rel = gh("release", "view", f"v-{vid}", "-R", REPO, "--json", "publishedAt,createdAt")
@@ -124,9 +126,9 @@ def main():
         if sum(1 for r in mine if r.get("conclusion") == "failure") >= 3: print(vid, "skip: 3 failed runs, needs a human"); continue
         cmd = ["workflow", "run", "publish_ext.yml", "-R", REPO, "-f", f"id={vid}", "-f", f"title_id={tid}", "-f", "dry_run=false", "-f", "min_copies=1"]
         if path: cmd += ["-f", f"doc_path={path}"]
-        ready.append((1 if path else (0 if age < 300 else 2), age, vid, cmd))
+        ready.append((-1 if vid in PRIO else (1 if path else (0 if age < 300 else 2)), age, vid, cmd))
     # tier 0: freshly merged films (release < 300 min old, e.g. detached films), tier 1: series episodes, tier 2: the rest; FIFO inside a tier; only PUB_CAP publishes run at once
-    for _p, _a, vid, cmd in sorted(ready, key=lambda x: (x[0], -x[1])):
+    for _p, _a, vid, cmd in sorted(ready, key=lambda x: (x[0], x[1] if x[0] == 0 else -x[1])):
         if active >= PUB_CAP: print(vid, f"deferred: {active} publish-ext already active (cap {PUB_CAP})"); continue
         if DRY: print(vid, "DRY would dispatch:", " ".join(cmd[3:])); continue
         active += 1
