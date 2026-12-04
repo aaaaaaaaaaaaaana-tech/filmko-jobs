@@ -25,7 +25,7 @@ jobs:
             c1=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" https://api.github.com/user)
             c2=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/workflows/encode_seg.yml")
             c3=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/permissions")
-            rl=$(curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs?per_page=3" | jq -r '[.workflow_runs[]?|"\(.name):\(.status)/\(.conclusion)"]|join(",")')
+            rl=$(curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs?per_page=8" | jq -r '[.workflow_runs[]?|"\(.name):\(.status)/\(.conclusion)"]|join(",")')
             echo "repo=$fr login=$u user=$c1 encode_seg=$c2 actions_perm=$c3 recent_runs=[$rl]"
           done < /tmp/f.txt
       - name: rows (no credentials)
