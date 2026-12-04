@@ -246,40 +246,63 @@ jobs:
               [ "$NSEG" -le "$CAP" ] || NSEG="$CAP"; [ "${PAR_TEST:-}" = 1 ] && NSEG=4; [ "$NSEG" -ge 2 ] || NSEG=2
               SL=$(( (SRC_DUR + NSEG - 1) / NSEG ))
               SBR=$(( (1850000000 * 8 / SRC_DUR) - 160000 )); [ "$SBR" -ge 300000 ] || SBR=300000; [ "$SBR" -le 8000000 ] || SBR=8000000
-              TAGP="part-$VID"; gh release delete "$TAGP" --cleanup-tag -y >/dev/null 2>&1 || true
-              gh release create "$TAGP" -t "$TAGP" -n "temporary: parallel slices (auto-deleted)" >/dev/null
-              echo "T_SEG_DISPATCH $(date -u +%H:%M:%S) slices=$NSEG len=$SL q=$SEGQ"
-              disp=0
-              for ((si=0; si<NSEG; si++)); do
-                sl="$SL"; [ "$si" -eq $((NSEG-1)) ] && sl=0
-                sargs=(-f id="$VID" -f tag="$TAG" -f idx="$si" -f start="$((si*SL))" -f len="$sl" -f qualities="$SEGQ" -f bitrate1080="$SBR" -f referer="${REFERER:-}")
-                if [ -n "${IN_URL:-}" ]; then sargs+=(-f url="$IN_URL"); else sargs+=(-f job_id="${JOB_ID:-}" -f item_id="${ITEM_ID:-$VID}"); fi
-                [ -n "${SOURCES:-}" ] && sargs+=(-f sources="$SOURCES")
-                gh workflow run encode_seg.yml -R "$GITHUB_REPOSITORY" "${sargs[@]}" && disp=$((disp+1)) || echo "slice $si dispatch failed"
+              TAGP="part-$VID"
+              # ---- fleet: extra GitHub accounts from the app's upload tab take slices too (round-robin, failover) ----
+              FLEET_R=("$GITHUB_REPOSITORY"); FLEET_T=("$GH_TOKEN")
+              if [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ]; then
+                while IFS='|' read -r fr ft; do
+                  [ -n "$ft" ] || continue
+                  echo "::add-mask::$ft"
+                  [ "${fr,,}" = "${GITHUB_REPOSITORY,,}" ] && continue
+                  c1="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" https://api.github.com/user || echo 0)"
+                  c2="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/workflows/encode_seg.yml" || echo 0)"
+                  if [ "$c1" = 200 ] && [ "$c2" = 200 ]; then FLEET_R+=("$fr"); FLEET_T+=("$ft"); else echo "fleet: $fr skipped (token $c1, workflow $c2)"; fi
+                done < <(node tools/gh_fleet.mjs 2>/dev/null || true)
+              fi
+              ghx() { local i="$1"; shift; GH_TOKEN="${FLEET_T[$i]}" gh "$@"; }
+              LIVE=()
+              for fi_ in "${!FLEET_R[@]}"; do
+                ghx "$fi_" release delete "$TAGP" -R "${FLEET_R[$fi_]}" --cleanup-tag -y >/dev/null 2>&1 || true
+                if ghx "$fi_" release create "$TAGP" -R "${FLEET_R[$fi_]}" -t "$TAGP" -n "temporary: parallel slices (auto-deleted)" >/dev/null 2>&1; then LIVE+=("$fi_"); else echo "fleet: account #$fi_ could not open a slice release, skipped"; fi
               done
-              segok=0
-              seg_dispatch() { # $1 = slice index, rest = nothing: same inputs as the first dispatch
-                local si="$1" sl="$SL"
-                [ "$si" -eq $((NSEG-1)) ] && sl=0
+              [ "${#LIVE[@]}" -ge 1 ] || { echo "no usable account for slices"; LIVE=(0); ghx 0 release create "$TAGP" -t "$TAGP" -n "temporary" >/dev/null 2>&1 || true; }
+              NACC=${#LIVE[@]}
+              echo "fleet accounts in use: $NACC"
+              SLICE_ACC=()
+              assets_all() { for i in "${LIVE[@]}"; do ghx "$i" release view "$TAGP" -R "${FLEET_R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u; }
+              disp_slice() { # $1 = slice index; tries the preferred account then the others
+                local si="$1" k a pref="${2:-$(( $1 % NACC ))}"
+                local sl="$SL"; [ "$si" -eq $((NSEG-1)) ] && sl=0
                 local sargs=(-f id="$VID" -f tag="$TAG" -f idx="$si" -f start="$((si*SL))" -f len="$sl" -f qualities="$SEGQ" -f bitrate1080="$SBR" -f referer="${REFERER:-}")
                 if [ -n "${IN_URL:-}" ]; then sargs+=(-f url="$IN_URL"); else sargs+=(-f job_id="${JOB_ID:-}" -f item_id="${ITEM_ID:-$VID}"); fi
                 [ -n "${SOURCES:-}" ] && sargs+=(-f sources="$SOURCES")
-                gh workflow run encode_seg.yml -R "$GITHUB_REPOSITORY" "${sargs[@]}"
+                for ((k=0; k<NACC; k++)); do
+                  a=$(( (pref + k) % NACC ))
+                  if ghx "${LIVE[$a]}" workflow run encode_seg.yml -R "${FLEET_R[${LIVE[$a]}]}" "${sargs[@]}" >/dev/null 2>&1; then SLICE_ACC[$si]=$a; echo "  slice $si -> account #${LIVE[$a]}"; return 0; fi
+                  echo "  slice $si dispatch failed on account #${LIVE[$a]}, trying the next"
+                done
+                return 1
               }
+              echo "T_SEG_DISPATCH $(date -u +%H:%M:%S) slices=$NSEG len=$SL q=$SEGQ"
+              disp=0
+              for ((si=0; si<NSEG; si++)); do disp_slice "$si" && disp=$((disp+1)) || echo "slice $si dispatch failed everywhere"; done
+              segok=0
+              seg_dispatch() { disp_slice "$1" "$(( ${SLICE_ACC[$1]:-0} + 1 ))"; }
               if [ "$disp" -eq "$NSEG" ]; then
                 # failover: a slice that dies is re-dispatched on a free runner instead of killing the film;
                 # finished slices are never redone (their done-<i>.txt stays in the part release).
                 for attempt in 1 2 3; do
                   w0=$(date +%s)
                   while [ $(( $(date +%s) - w0 )) -lt 3000 ]; do
-                    nd="$(gh release view "$TAGP" --json assets -q '[.assets[].name|select(test("^done-[0-9]+\\.txt$"))]|length' 2>/dev/null || echo 0)"
+                    nd="$(assets_all | grep -cE '^done-[0-9]+\.txt$' || true)"
                     [ "${nd:-0}" -ge "$NSEG" ] && { segok=1; break; }
-                    if gh run list -R "$GITHUB_REPOSITORY" -w encode_seg.yml -L 40 --json displayTitle,conclusion -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|.conclusion' 2>/dev/null | grep -qx failure; then echo "a slice run failed"; break; fi
+                    fl=0; for i in "${LIVE[@]}"; do ghx "$i" run list -R "${FLEET_R[$i]}" -w encode_seg.yml -L 40 --json displayTitle,conclusion -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|.conclusion' 2>/dev/null | grep -qx failure && fl=1; done
+                    if [ "$fl" = 1 ]; then echo "a slice run failed"; break; fi
                     sleep 15
                   done
                   [ "$segok" = 1 ] && break
                   miss=()
-                  have="$(gh release view "$TAGP" --json assets -q '.assets[].name' 2>/dev/null || true)"
+                  have="$(assets_all)"
                   for ((si=0; si<NSEG; si++)); do printf '%s\n' "$have" | grep -qx "done-$si.txt" || miss+=("$si"); done
                   [ "${#miss[@]}" -eq 0 ] && { segok=1; break; }
                   echo "slice failover: ${#miss[@]} slice(s) missing, re-dispatching (attempt $attempt): ${miss[*]}"
@@ -289,7 +312,7 @@ jobs:
               fi
               if [ "$segok" = 1 ]; then
                 mkdir -p work/segs
-                gh release download "$TAGP" -p 'seg-*.mp4' -D work/segs --clobber && echo "T_SEG_COLLECTED $(date -u +%H:%M:%S)" || segok=0
+                for i in "${LIVE[@]}"; do ghx "$i" release download "$TAGP" -R "${FLEET_R[$i]}" -p 'seg-*.mp4' -D work/segs --clobber >/dev/null 2>&1 || echo "download from account #$i had nothing or failed"; done; echo "T_SEG_COLLECTED $(date -u +%H:%M:%S)"
               fi
               if [ "$segok" = 1 ]; then
                 mq() { # join one quality (parallel per quality)
@@ -303,7 +326,8 @@ jobs:
                 for pid in "${mpids[@]}"; do wait "$pid" || segok=0; done
               fi
               rm -rf work/segs
-              gh release delete "$TAGP" --cleanup-tag -y >/dev/null 2>&1 || true
+              for i in "${LIVE[@]}"; do ghx "$i" release delete "$TAGP" -R "${FLEET_R[$i]}" --cleanup-tag -y >/dev/null 2>&1 || true; done
+              echo "slices per account: $(for si in "${!SLICE_ACC[@]}"; do echo "${FLEET_R[${LIVE[${SLICE_ACC[$si]}]}]}"; done | sort | uniq -c | tr '\n' ' ')"
               if [ "$segok" != 1 ]; then echo "segment path failed, falling back to the single-runner path"; for q in $SEGQ; do rm -f "work/$VID-$q.mp4"; done; else echo "segment path ok: $SEGQ"; SEGDONE=1; fi
             fi
           fi
