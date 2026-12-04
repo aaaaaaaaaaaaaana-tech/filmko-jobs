@@ -111,7 +111,11 @@ def main():
     runs = json.loads(gh("run", "list", "-R", REPO, "-w", "publish_ext.yml", "-L", "100", "--json", "displayTitle,status,conclusion").stdout or "[]")
     PUB_CAP = 2  # max concurrent publish-ext runs (queued+running) so they never take all jobs slots
     ready = []
-    active = sum(1 for r in runs if r["status"] in ("queued", "in_progress", "waiting", "pending"))
+    _live = [r for r in runs if r["status"] in ("queued", "in_progress", "waiting", "pending")]
+    _EP = re.compile(r"\bak[0-9a-f]+s\d+e\d+\b")
+    active_ep = sum(1 for r in _live if _EP.search(r.get("displayTitle", "")))   # series episodes: their own reserved slots
+    active = len(_live) - active_ep                                                # big films
+    EP_CAP = 2
     for vid, (tid, path) in sorted(work.items()):
         rel = gh("release", "view", f"v-{vid}", "-R", REPO, "--json", "publishedAt,createdAt,body")
         if rel.returncode != 0: print(vid, "skip: release gone"); continue
@@ -127,9 +131,12 @@ def main():
         ready.append((-1 if "prio" in (json.loads(rel.stdout).get("body") or "") else (1 if path else (0 if age < 300 else 2)), age, vid, cmd))
     # tier 0: freshly merged films (release < 300 min old, e.g. detached films), tier 1: series episodes, tier 2: the rest; FIFO inside a tier; only PUB_CAP publishes run at once
     for _p, _a, vid, cmd in sorted(ready, key=lambda x: (x[0], x[1] if x[0] == 0 else -x[1])):
-        if active >= PUB_CAP: print(vid, f"deferred: {active} publish-ext already active (cap {PUB_CAP})"); continue
+        is_ep = "doc_path=" in " ".join(cmd)
+        if is_ep and active_ep >= EP_CAP: print(vid, f"deferred: {active_ep} episode publishes active (episode cap {EP_CAP})"); continue
+        if not is_ep and active >= PUB_CAP: print(vid, f"deferred: {active} film publishes active (cap {PUB_CAP})"); continue
         if DRY: print(vid, "DRY would dispatch:", " ".join(cmd[3:])); continue
-        active += 1
+        if is_ep: active_ep += 1
+        else: active += 1
         r = gh(*cmd); print(vid, "dispatched" if r.returncode == 0 else "dispatch failed: " + r.stderr[:200])
 def sweep_orphans():
     """temporary part-<id> releases (parallel slices) are deleted by fetch right after use; drop any left > 3h (failed run)"""
