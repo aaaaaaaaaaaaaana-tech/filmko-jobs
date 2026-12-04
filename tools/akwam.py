@@ -1035,7 +1035,13 @@ def main():
             log("بيانات TMDb المؤكدة:", cm.get("name"), cm.get("year"))
         cfg_set(nameState="running")
         found = 0
-        for sec in SEC:
+        for sec in ("am", "fm", "as", "fs"):
+            if sec not in SEC:
+                log("  تخطّيت", {"am": "أفلام عربي", "fm": "أفلام أجنبي", "as": "مسلسلات عربي", "fs": "مسلسلات أجنبي"}[sec], "— المسلسلات لسه مقفولة في الكود")
+                continue
+            if not (c.get("s_" + sec) is True or c.get("s_" + sec) == "true"):
+                log("  تخطّيت", SEC_AR[sec], "— القسم مقفول من اختيارك")
+                continue
             ids, _ = listing(base, sec, 1)
             for u in ids[:60]:
                 info = item_info(u)
