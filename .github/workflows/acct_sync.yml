@@ -17,6 +17,8 @@ jobs:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
       TMDB_KEY: ${{ secrets.TMDB_KEY }}
+      BUILD_SSH_KEY: ${{ secrets.BUILD_SSH_KEY }}
+      PACK_PASS: ${{ secrets.PACK_PASS }}
     steps:
       - uses: actions/checkout@v4
       - name: self-heal (code version)

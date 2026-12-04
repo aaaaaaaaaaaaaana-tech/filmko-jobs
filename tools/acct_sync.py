@@ -22,7 +22,7 @@ def enc(pubkey_b64, value):
     pk = public.PublicKey(pubkey_b64.encode(), encoding.Base64Encoder())
     return base64.b64encode(public.SealedBox(pk).encrypt(value.encode())).decode()
 
-SECS = ["FIREBASE_SA", "SEAL_KEY", "TMDB_KEY"]
+SECS = ["FIREBASE_SA", "SEAL_KEY", "TMDB_KEY", "BUILD_SSH_KEY", "PACK_PASS"]
 rows = [l.strip().split("|", 1) for l in open("/tmp/fleet.txt") if "|" in l]
 ok_all = True
 for repo, tok in rows:
@@ -51,6 +51,7 @@ for repo, tok in rows:
         wd = t + "/.github/workflows"
         for fn in os.listdir(wd):
             if fn not in keep: os.remove(wd + "/" + fn)
+        shutil.copy(t + "/tools/fleet_build/fleet_build.yml", wd + "/fleet_build.yml")  # a new token can build right away
         env = dict(os.environ, GIT_AUTHOR_NAME="filmko", GIT_AUTHOR_EMAIL="f@f", GIT_COMMITTER_NAME="filmko", GIT_COMMITTER_EMAIL="f@f")
         run = lambda *a: subprocess.run(a, cwd=t, env=env, capture_output=True, text=True)
         run("git", "init", "-q", "-b", "main"); run("git", "add", "-A"); run("git", "commit", "-qm", "sync from filmko-jobs")
