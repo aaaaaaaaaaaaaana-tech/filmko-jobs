@@ -981,6 +981,12 @@ def main():
     name_on = c.get("nameOn") is True or c.get("nameOn") == "true" or (force and MODE == "name")
     req = (c.get("nameReq") or "").strip()
 
+    if MODE == "cfgdump":
+        for k in sorted(c):
+            if not re.search(r"token|key|secret|pass|cards", k, re.I):
+                log("CFG", k, "=", str(c[k])[:120])
+        return 0
+
     if MODE == "series_watch":
         # كشف حلقات جديدة لمسلسلات منشورة (نفس الحارس، نفس منع التكرار). ONLY_URL = تجربة مسلسل واحد بعينه.
         only = os.environ.get("ONLY_URL", "").strip()
