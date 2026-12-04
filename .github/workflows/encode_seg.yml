@@ -68,6 +68,9 @@ jobs:
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq ffmpeg aria2 >/dev/null
           mkdir -p work; SRC=work/src.bin
+          # heartbeat: every 60 s, if the work folder grew (download or encode progress), refresh hb-<idx>.txt in the part
+          # release. seg_watch cancels a slice only when no heartbeat moved for several minutes.
+          ( last=-1; while true; do sleep 60; cur="$(du -sk work 2>/dev/null | cut -f1)"; if [ "$cur" != "$last" ]; then printf '%s %s\n' "$(date +%s)" "$cur" > "hb-$IDX.txt"; gh release upload "part-$VID" "hb-$IDX.txt" --clobber >/dev/null 2>&1 || true; last="$cur"; fi; done ) >/dev/null 2>&1 &
           . tools/dl.sh
           # أكوام بيبعت صفحة والرابط المباشر جواها بيخلص بعد دقايق: كل runner بيجيب رابطه الطازج
           # بنفسه وبيتأكد إن اللي نزل فيديو فعلاً قبل ما يشفّر. لو الصفحة رجّعت HTML بنعيد فوراً.
