@@ -28,7 +28,7 @@ try {
     if (sealed) { for (const aad of ['secrets/src_video', 'src_video']) { try { data = sealDec(key, aad, sealed); break; } catch {} } }
     const items = Array.isArray(data?.items) ? data.items : [];
     for (const it of items) {
-      if (!(it.enabled === true || it.enabled === 'true')) continue;
+      if (it.enabled === false || it.enabled === 'false') continue; // missing = on (a new token is enabled by default)
       const repo = String(it.extra?.repo || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '');
       const tok = String(it.key || '').split(',')[0].trim();
       if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !tok || seen.has(repo.toLowerCase())) continue;

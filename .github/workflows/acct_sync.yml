@@ -3,7 +3,7 @@ run-name: acct sync
 on:
   workflow_dispatch:
   schedule:
-    - cron: "40 */6 * * *"
+    - cron: "40 * * * *"
 permissions:
   contents: read
 concurrency:
