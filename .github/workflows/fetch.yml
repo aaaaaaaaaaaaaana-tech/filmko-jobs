@@ -28,6 +28,9 @@ on:
       prio:
         description: "1 = highest priority (by-name request): take the whole slice fleet for this film"
         required: false
+      detach:
+        description: "1 = after dispatching the slices this run exits (frees its runner); seg_watch.yml re-runs it once all slices are done"
+        required: false
       doc_path:
         description: "Firestore doc to patch (series episode, e.g. titles/<titleId>/episodes/s01e003)"
         required: false
@@ -47,6 +50,7 @@ jobs:
       IN_URL: ${{ inputs.url }}
       PAR_TEST: ${{ inputs.parallel_test }}
       PRIO: ${{ inputs.prio }}
+      DETACH: ${{ inputs.detach }}
       VID: ${{ inputs.id }}
       JOB_ID: ${{ inputs.job_id }}
       DOC_PATH_IN: ${{ inputs.doc_path }}
@@ -112,7 +116,7 @@ jobs:
           fi
           pjstatus fetch running
           TAG="v-$VID"
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "already published"; exit 0; fi
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "already published"; gh release delete "det-$VID" --cleanup-tag -y >/dev/null 2>&1 || true; exit 0; fi
           mkdir -p work
           # install only what the runner image does not already have (apt update + install costs ~18 s per run)
           if ! { command -v ffmpeg && command -v ffprobe && command -v aria2c; } >/dev/null 2>&1; then
@@ -278,6 +282,11 @@ jobs:
               SL=$(( (SRC_DUR + NSEG - 1) / NSEG ))
               SBR=$(( (1850000000 * 8 / SRC_DUR) - 160000 )); [ "$SBR" -ge 300000 ] || SBR=300000; [ "$SBR" -le 8000000 ] || SBR=8000000
               TAGP="part-$VID"
+              # resumed after a detached dispatch: keep the exact slice plan of the first run
+              if gh release download "det-$VID" -p det.json -O /tmp/det.json --clobber >/dev/null 2>&1 && [ -s /tmp/det.json ]; then
+                NSEG="$(jq -r .nseg /tmp/det.json)"; SL="$(jq -r .sl /tmp/det.json)"; SEGQ="$(jq -r .segq /tmp/det.json)"; SBR="$(jq -r .sbr /tmp/det.json)"
+                echo "resumed plan from detached run: slices=$NSEG len=$SL q=$SEGQ"
+              fi
               # ---- fleet: extra GitHub accounts from the app's upload tab take slices too (round-robin, failover) ----
               FLEET_R=("$GITHUB_REPOSITORY"); FLEET_T=("$GH_TOKEN")
               if [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ]; then
@@ -350,6 +359,16 @@ jobs:
               else for ((si=0; si<NSEG; si++)); do if disp_slice "$si"; then disp=$((disp+1)); seg_dt[$si]=$(date +%s); else echo "slice $si dispatch failed everywhere"; fi; done; fi
               segok=0
               seg_dispatch() { VIRT=(); disp_slice "$1"; }
+              if [ "${DETACH:-0}" = 1 ] && [ "$SKIP_DISP" != 1 ] && [ "$disp" -eq "$NSEG" ] && [ -z "${IN_URL:-}" ] && [ -z "${SOURCES:-}" ] && [ -z "${REFERER:-}" ]; then
+                jq -n --arg id "$VID" --arg job "${JOB_ID:-}" --arg item "${ITEM_ID:-}" --arg doc "${DOC_PATH_IN:-}" --arg prio "${PRIO:-}" --arg segq "$SEGQ" --argjson nseg "$NSEG" --argjson sl "$SL" --argjson sbr "$SBR" '{id:$id,job_id:$job,item_id:$item,doc_path:$doc,prio:$prio,segq:$segq,nseg:$nseg,sl:$sl,sbr:$sbr}' > /tmp/det.json
+                gh release delete "det-$VID" --cleanup-tag -y >/dev/null 2>&1 || true
+                if gh release create "det-$VID" -t "det-$VID" -n "temporary: detached fetch (auto-deleted)" >/dev/null 2>&1 && gh release upload "det-$VID" /tmp/det.json --clobber >/dev/null 2>&1; then
+                  echo "T_DETACHED $(date -u +%H:%M:%S) slices=$NSEG"
+                  gh workflow run seg_watch.yml -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
+                  exit 0
+                fi
+                echo "detach marker failed, staying attached"
+              fi
               if [ "$disp" -eq "$NSEG" ]; then
                 # failover: a slice that dies or hangs is re-dispatched on another account instead of
                 # killing the film; finished slices are never redone (done-<i>.txt stays in the part release).
@@ -564,6 +583,7 @@ jobs:
 
             gh release create "$TAG" ./*.flk "./$ID.key" "./$ID.mirrors.json" --title "$VID" --notes "filmko video"
             pjstatus fetch ok
+            gh release delete "det-$VID" --cleanup-tag -y >/dev/null 2>&1 || true
             # لا نستنى جدولة GitHub (ممكن تتأخر لساعة): نشغّل النشر فورًا
             gh workflow run ext_watch.yml -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && echo "publish dispatched" || echo "publish dispatch skipped (cron will pick it up)"
           else
