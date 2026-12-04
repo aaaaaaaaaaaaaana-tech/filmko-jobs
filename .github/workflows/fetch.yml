@@ -28,6 +28,9 @@ on:
       prio:
         description: "1 = highest priority (by-name request): take the whole slice fleet for this film"
         required: false
+      doc_path:
+        description: "Firestore doc to patch (series episode, e.g. titles/<titleId>/episodes/s01e003)"
+        required: false
 permissions:
   contents: write
   actions: write
@@ -46,6 +49,7 @@ jobs:
       PRIO: ${{ inputs.prio }}
       VID: ${{ inputs.id }}
       JOB_ID: ${{ inputs.job_id }}
+      DOC_PATH_IN: ${{ inputs.doc_path }}
       ITEM_ID: ${{ inputs.item_id }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
       SOURCES: ${{ inputs.sources }}
@@ -89,6 +93,8 @@ jobs:
             DOC_PATH="$(printf '%s\n' "$QL" | sed -n 2p)"
             export DOC_PATH
           fi
+          # حلقة مسلسل: مستند الحلقة جاي من الحارس/المهمة، والنشر بيكتب عليه هو مش على مستند العمل
+          if [ -z "${DOC_PATH:-}" ] && [ -n "${DOC_PATH_IN:-}" ]; then DOC_PATH="$DOC_PATH_IN"; export DOC_PATH; fi
           [ -n "$URL" ] || { pjstatus fetch failed link_dead "مفيش لينك"; echo "no url"; exit 1; }
           printf '%s\n' "$URL" | _mask
           pjstatus fetch running

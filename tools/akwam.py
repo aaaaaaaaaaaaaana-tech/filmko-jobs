@@ -306,11 +306,13 @@ def dispatched_before(item_id):
         return False
 
 
-def dispatch(item_id, url, referer=""):
+def dispatch(item_id, url, referer="", doc_path=""):
     if DRY:
-        log("    [dry] dispatch", item_id, url[:70])
+        log("    [dry] dispatch", item_id, url[:70], doc_path)
         return True
     ins = {"id": item_id, "url": url}
+    if doc_path:
+        ins["doc_path"] = doc_path     # حلقة مسلسل: النشر بيكتب على مستند الحلقة، مش مستند العمل
     if PRIO:
         ins["prio"] = "1"   # بالاسم: كل المكنات للفيلم ده
     if referer:
@@ -596,8 +598,80 @@ def reconcile():
     if fixed:
         log("تصحيح ذاتي: ظبطت %d عمل في الكتالوج" % fixed)
 
+AR_ORD = {"الاول": 1, "الأول": 1, "الثاني": 2, "الثالث": 3, "الرابع": 4,
+          "الخامس": 5, "السادس": 6, "السابع": 7, "الثامن": 8, "التاسع": 9, "العاشر": 10}
+
+
+def series_season(url, html):
+    """رقم الموسم من رابط/وصف صفحة المسلسل عند المصدر."""
+    txt = (url or "") + " " + (html or "")[:4000]
+    for k, v in AR_ORD.items():
+        if re.search(r"الموسم[- _]*" + k, txt):
+            return v
+    m = re.search(r"(?:season|الموسم)[- _]*([0-9]{1,2})", txt, re.I)
+    return int(m.group(1)) if m else 1
+
+
+def series_episodes(url):
+    """حلقات المسلسل من صفحته: (موسم، رقم الحلقة، اسم، صفحة الحلقة). مفتاح الحلقة = موسم+رقم."""
+    h = get(url)
+    if not h:
+        return []
+    season = series_season(url, h)
+    found = {}
+    for m in re.finditer(r'href="(https://[^"]*/episode/[^"]+)"', h):
+        u = m.group(1)
+        slug = urllib.parse.unquote(u.rsplit("/", 1)[-1])
+        n = None
+        mm = re.search(r"(?:الحلقة|episode)[- _]*([0-9]+)", slug, re.I)
+        if mm:
+            n = int(mm.group(1))
+        if n is None:
+            mm = re.search(r"([0-9]+)$", slug)
+            if mm:
+                n = int(mm.group(1))
+        if not n:
+            continue
+        found.setdefault(n, {"season": season, "number": n, "name": "الحلقة %d" % n, "url": u})
+    return [found[k] for k in sorted(found)]
+
+
+def take_series(info, sec):
+    """مسلسل: مستند عمل مخفي (published=false) + مستند لكل حلقة + مهمة تنزيل لكل حلقة.
+    العمل مابيتنشرش غير لما كل حلقاته المعروفة تخلص وتتحقق."""
+    k = cat_key(info["title"], info["year"], info["kind"])
+    item_id = "ak" + k[:10]
+    eps = series_episodes(info["url"])
+    if not eps:
+        log("   ! مفيش حلقات مقروءة من صفحة المسلسل:", info["title"])
+        return "none"
+    meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
+    make_title(item_id, info, meta, sec)
+    n_ok = 0
+    for e in eps:
+        ep_id = "%ss%02de%03d" % (item_id, e["season"], e["number"])
+        doc = "titles/%s/episodes/s%02de%03d" % (item_id, e["season"], e["number"])
+        body = json.dumps({"titleId": item_id, "season": e["season"], "number": e["number"],
+                           "name": e["name"], "quality": "1080p"})
+        r = subprocess.run(["node", "tools/episode_doc.mjs"], input=body, text=True,
+                           capture_output=True, env=dict(os.environ))
+        if r.returncode == 0:
+            n_ok += 1
+        else:
+            log("   ! مستند الحلقة فشل:", e["number"], (r.stderr or "")[:120])
+        dispatch(ep_id, e["url"], info["url"], doc_path=doc)
+        time.sleep(1)
+    fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
+                            "src": sec, "page": info["url"], "eps": len(eps), "epDocs": n_ok,
+                            "at": int(time.time() * 1000), "state": "queued"})
+    log("   + مسلسل:", info["title"], "—", len(eps), "حلقة،", n_ok, "مستند — مخفي لحد ما يخلص")
+    return "new"
+
+
 def take(info, sec):
     """عمل واحد: كتالوج → أعلى جودة → تأكيد الملف → إرسال للمهام"""
+    if info.get("kind") == "series":
+        return take_series(info, sec)
     # 1) مفتاح المصدر الأول: نفس العمل من نفس المصدر = نفس المستند، مهما اتغيّر اسمه
     src, ident = src_key(info.get("url", ""))
     spath = srckey_path(src, ident) if ident else ""
