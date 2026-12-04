@@ -932,8 +932,22 @@ def take_generic(page_url, sig, sec):
     if not ok:
         log("   ! اللينك مش شغال:", info["title"])
         return "dead"
+    gsrc, gident = src_key(page_url)
+    if gident and fs_get_fields(srckey_path(gsrc, gident)).get("titleId"):
+        log("   = نفس عمل المصدر — موجود:", info["title"])
+        return "dup"
+    if dispatched_before("ak" + k[:10]):
+        log("   = اتبعت قبل كده:", info["title"])
+        return "dup"
+    if not fs_claim(k):
+        log("   = حارس تاني أخد نفس العمل:", info["title"])
+        return "dup"
     if not dispatch("ak" + k[:10], link, page_url):
+        fs_unclaim(k)
         return "err"
+    if gident:
+        fs_set(srckey_path(gsrc, gident), {"src": gsrc, "ident": gident, "titleId": "ak" + k[:10],
+                                            "name": info["title"], "at": int(time.time() * 1000)}, merge=False)
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
                             "src": sec, "link": link, "size": total,
                             "at": int(time.time() * 1000), "state": "queued"})
