@@ -1,0 +1,36 @@
+name: src peek
+run-name: src peek ${{ inputs.ref }}
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "source branch", required: false, default: "wip-app-parts" }
+permissions:
+  contents: read
+jobs:
+  peek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: clone source and pack it encrypted (only the owner's private key can open it)
+        env:
+          K: ${{ secrets.BUILD_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$K" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null
+          git clone --depth 1 --branch "${{ inputs.ref }}" git@github.com:adelelhanafe51-design/filmko-source.git src
+          (cd src && git log -1 --format='%h %s' && git ls-files | wc -l)
+          rm -rf src/.git
+          tar czf /tmp/src.tgz src
+          openssl rand -hex 32 > /tmp/k.txt
+          openssl enc -aes-256-cbc -pbkdf2 -pass file:/tmp/k.txt -in /tmp/src.tgz -out src.enc
+          openssl pkeyutl -encrypt -pubin -inkey tools/peek_pub.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/k.txt -out k.enc
+          ls -la src.enc k.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: src-enc
+          path: |
+            src.enc
+            k.enc
+          retention-days: 1
