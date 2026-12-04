@@ -772,6 +772,33 @@ def find_series_doc(info, meta):
     return "", ""
 
 
+def ep_have(item_id):
+    """حلقات المسلسل عندنا: {(موسم، رقم): منشورة؟} من subcollection الحلقات (منشورة = فيها لينك play)."""
+    out = {}
+    tok = ""
+    for _ in range(10):
+        d = fs("titles/%s/episodes?pageSize=300%s" % (item_id, ("&pageToken=" + tok) if tok else ""))
+        if not d:
+            break
+        for doc in d.get("documents", []):
+            m = re.match(r"s(\d+)e(\d+)$", doc["name"].rsplit("/", 1)[-1])
+            if m:
+                out[(int(m.group(1)), int(m.group(2)))] = any(str(k).startswith("play") for k in (doc.get("fields") or {}))
+        tok = d.get("nextPageToken") or ""
+        if not tok:
+            break
+    return out
+
+
+def season_need(tmdb_id, season):
+    """عدد حلقات الموسم حسب TMDb (0 = مجهول)."""
+    try:
+        d = _tm("/tv/%s/season/%d" % (tmdb_id, season), language="en-US")
+        return len(d.get("episodes") or [])
+    except Exception:
+        return 0
+
+
 def take_series(info, sec):
     """مسلسل: مستند عمل واحد لكل مسلسل (published يتقلب مع أول حلقة) + مستند وتنزيل لكل حلقة جديدة بس.
     التكرار ممنوع على 3 مستويات: مفتاح مصدر الحلقة، حلقة (موسم+رقم) موجودة، claim ذري."""
@@ -796,6 +823,20 @@ def take_series(info, sec):
     else:
         item_id = "ak" + k[:10]
         make_title(item_id, info, meta, sec)
+    # الترتيب إجباري: موسم أحدث ما ينزلش قبل ما اللي قبله يكتمل (كل حلقاته منشورة)، والحلقات جوه الموسم بالترتيب بدون فجوات
+    cur_season = eps[0]["season"]
+    have_map = ep_have(item_id) if how else {}
+    if cur_season > 1:
+        tmid = int((meta or {}).get("tmdb") or 0)
+        for ps in range(1, cur_season):
+            got = sorted(n for (sn, n), pub in have_map.items() if sn == ps and pub)
+            allhave = sorted(n for (sn, n) in have_map if sn == ps)
+            need = season_need(tmid, ps) if tmid else 0
+            ok = bool(got) and got == allhave and (got == list(range(1, len(got) + 1))) and (need == 0 or len(got) >= need)
+            if not ok:
+                log("   = مسلسل %s موسم %d مستني: موسم %d مش كامل عندنا (منشور %d من %s) - الترتيب إجباري" % (info["title"], cur_season, ps, len(got), need or "؟"))
+                applog("order-wait-%s-s%d" % (item_id, cur_season), "موسم %d متأجل لحد ما موسم %d يكمل - %s" % (cur_season, ps, info["title"]))
+                return "none"
     ssrc, sident = src_key(info["url"])
     if sident and not DRY:
         fs_set(srckey_path(ssrc, sident), {"src": ssrc, "ident": sident, "titleId": item_id,
@@ -803,7 +844,13 @@ def take_series(info, sec):
     n_new, have = 0, 0
     if os.environ.get("EP_LIMIT"):
         eps = eps[:int(os.environ["EP_LIMIT"])]    # تجربة: أول N حلقات بس
+    expect = 1
     for e in eps:
+        if e["number"] != expect:
+            log("   ! فجوة في ترتيب الحلقات عند المصدر: متوقع %d لقيت %d - هقف هنا (الترتيب إجباري)" % (expect, e["number"]))
+            applog("order-gap-%s-s%d" % (item_id, e["season"]), "حلقة %d ناقصة عند المصدر، وقفنا عندها - %s" % (expect, info["title"]))
+            break
+        expect += 1
         sk = "s%02de%03d" % (e["season"], e["number"])
         ep_id = "%s%s" % (item_id, sk)
         doc = "titles/%s/episodes/%s" % (item_id, sk)
@@ -819,10 +866,10 @@ def take_series(info, sec):
         einfo = item_info(e["url"])
         best, size = pick_best(einfo) if einfo else (None, 0)
         if not best:
-            log("   ! حلقة %s: مفيش لينك شغال، هتتأجل" % sk)
-            continue
+            log("   ! حلقة %s: مفيش لينك شغال، هتتأجل وبعدها مش هننزل (الترتيب إجباري)" % sk)
+            break
         if not fs_claim(ep_id):
-            continue
+            break
         body = json.dumps({"titleId": item_id, "season": e["season"], "number": e["number"],
                            "name": "", "quality": "1080p"})
         if not DRY:
@@ -831,10 +878,10 @@ def take_series(info, sec):
             if r.returncode != 0:
                 log("   ! مستند الحلقة فشل:", sk, (r.stderr or "")[:120])
                 fs_unclaim(ep_id)
-                continue
+                break
         if not dispatch(ep_id, best["page"], e["url"], doc_path=doc):
             fs_unclaim(ep_id)
-            continue
+            break
         fs_set(epath, {"epId": ep_id, "title": item_id, "at": int(time.time() * 1000)}, merge=False)
         n_new += 1
         time.sleep(1)
