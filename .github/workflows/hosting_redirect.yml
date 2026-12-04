@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       dest: { required: true }
+      mode: { required: false, default: hosting_redirect }
 jobs:
   go:
     runs-on: ubuntu-latest
@@ -13,4 +14,4 @@ jobs:
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           DEST: ${{ inputs.dest }}
-        run: python3 tools/hosting_redirect.py
+        run: python3 tools/${{ inputs.mode }}.py
