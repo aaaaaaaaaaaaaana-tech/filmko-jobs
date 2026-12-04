@@ -316,6 +316,8 @@ jobs:
               fi
               for fi_ in "${!FLEET_R[@]}"; do
                 [ "$SKIP_DISP" = 1 ] && break
+                # detached films: keep the main repo's runners free for merge/publish, slices go to the fleet accounts only
+                if [ "${DETACH:-0}" = 1 ] && [ "$fi_" = 0 ] && [ "${#FLEET_R[@]}" -ge 3 ]; then echo "fleet: main repo kept free for merge/publish (no slices here)"; continue; fi
                 # keep a part release from an earlier attempt: finished slices (done-N.txt) are never redone
                 if ghx "$fi_" release view "$TAGP" -R "${FLEET_R[$fi_]}" >/dev/null 2>&1; then LIVE+=("$fi_"); echo "fleet: account #$fi_ keeps its part release (finished slices are reused)"; continue; fi
                 ghx "$fi_" release delete "$TAGP" -R "${FLEET_R[$fi_]}" --cleanup-tag -y >/dev/null 2>&1 || true
