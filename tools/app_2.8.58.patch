@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 6630e1c..f3b3843 100644
+index 6630e1c..cb02ff7 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -18,8 +18,8 @@ android {
@@ -8,8 +8,8 @@ index 6630e1c..f3b3843 100644
          targetSdk = 34
 -        versionCode = 137
 -        versionName = "2.8.52"
-+        versionCode = 142
-+        versionName = "2.8.57"
++        versionCode = 143
++        versionName = "2.8.58"
          // مفتاح الختم من ملف خارج الريبو (غير موجود = فاضي، والقراءة العادية تفضل شغالة)
          val sealFile = System.getenv("SEAL_KEY_FILE")?.let { File(it) }
          val sealKey = if (sealFile != null && sealFile.exists()) sealFile.readText().trim() else ""
@@ -123,7 +123,7 @@ index 352b046..9ae1db5 100644
          id = id,
          season = m.n("season").toInt(),
 diff --git a/app/src/main/java/com/filmko/app/Repo.kt b/app/src/main/java/com/filmko/app/Repo.kt
-index 6546c35..5532c90 100644
+index 6546c35..6501571 100644
 --- a/app/src/main/java/com/filmko/app/Repo.kt
 +++ b/app/src/main/java/com/filmko/app/Repo.kt
 @@ -55,7 +55,21 @@ object Repo {
@@ -176,12 +176,16 @@ index 6546c35..5532c90 100644
      fun startTitles() {
          reg?.remove()
          reg = db.collection("titles").orderBy("createdAt", Query.Direction.DESCENDING).limit(limit)
-@@ -73,12 +105,26 @@ object Repo {
+@@ -73,12 +105,29 @@ object Repo {
                      retryN = 0
                      fromCache.value = s.metadata.isFromCache
                      val l = s.documents.mapNotNull { it.toTitle() }
+-                    titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
 +                    if (l.isEmpty() && s.metadata.isFromCache) { kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) { staticTitles() }; return@addSnapshotListener }
-                     titles.value = l + extra.values.filter { e2 -> l.none { it.id == e2.id } }
++                    val have = HashSet<String>(l.size * 2); l.forEach { have.add(it.id) }
++                    // دمج دايم: أي عمل منشور في الكتالوج الثابت وما رجعش في نتيجة Firestore (صفحة أصغر/كاش قديم) يفضل ظاهر، وFirestore يغلب لو الوثيقة موجودة
++                    val stat = try { Static.titles().orEmpty() } catch (_: Throwable) { emptyList() }
++                    titles.value = l + stat.filter { it.id !in have } + extra.values.filter { e2 -> e2.id !in have && stat.none { it.id == e2.id } }
                      loaded.value = true
 +                    // الاستعلام مرتب بالأحدث إنشاءً، والمسودات الجديدة (غير منشورة) بتاخد أول الصفحة: لو المنشور في الصفحة قليل
 +                    // والصفحة مليانة، نكبّر الحد تلقائياً (نفس فعل "عرض المزيد") لحد ما الأقسام تتعبى، بدون ضغط زر
@@ -204,7 +208,7 @@ index 6546c35..5532c90 100644
                      // إعادة المحاولة بتأخير متزايد (3 ث ثم 6 ثم 12 ... بحد أقصى دقيقة)
                      val wait = minOf(60_000L, 3_000L shl minOf(retryN, 5)); retryN++
                      kotlinx.coroutines.GlobalScope.launch { kotlinx.coroutines.delay(wait); startTitles() }
-@@ -140,13 +186,17 @@ object Repo {
+@@ -140,13 +189,17 @@ object Repo {
      }
  
      fun episodes(titleId: String): Flow<List<Episode>> = callbackFlow {
@@ -221,7 +225,7 @@ index 6546c35..5532c90 100644
 -                }
 +                } else fallback()
              }
-+        launch { kotlinx.coroutines.delay(6_000L); fallback() }
++        launch { kotlinx.coroutines.delay(1_500L); fallback() }
          awaitClose { r.remove() }
      }
  
