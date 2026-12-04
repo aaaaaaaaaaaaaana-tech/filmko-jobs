@@ -247,7 +247,7 @@ jobs:
           PAR1080=0; FIT1080=0
           USE_SEG=0; { [ "${SRC_DUR:-0}" -ge 1200 ] || { [ "${PRIO:-0}" = 1 ] && [ "${SRC_DUR:-0}" -ge 600 ]; } || { [ "${PAR_TEST:-}" = 1 ] && [ "${SRC_DUR:-0}" -ge 20 ]; }; } && USE_SEG=1
           # resumed after a detached dispatch: always take the slice path (the plan lives in det-<id>)
-          if gh release view "det-$VID" >/dev/null 2>&1; then USE_SEG=1; fi
+          RESUMED=0; if gh release view "det-$VID" >/dev/null 2>&1; then USE_SEG=1; RESUMED=1; fi
           case " $QS " in *" 1080 "*)
             VINFO="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt,profile,level,bit_rate -of default=nw=1 "$SRC" 2>/dev/null)"
             vget() { printf '%s\n' "$VINFO" | sed -n "s/^$1=//p" | head -n1; }
@@ -588,7 +588,7 @@ jobs:
             fi
           done
 
-            gh release create "$TAG" ./*.flk "./$ID.key" "./$ID.mirrors.json" --title "$VID" --notes "filmko video$([ "${DETACH:-0}" = 1 ] || [ "${PRIO:-0}" = 1 ] && echo " prio")"
+            gh release create "$TAG" ./*.flk "./$ID.key" "./$ID.mirrors.json" --title "$VID" --notes "filmko video$([ "${DETACH:-0}" = 1 ] || [ "${PRIO:-0}" = 1 ] || [ "${RESUMED:-0}" = 1 ] && echo " prio")"
             pjstatus fetch ok
             gh release delete "det-$VID" --cleanup-tag -y >/dev/null 2>&1 || true
             # لا نستنى جدولة GitHub (ممكن تتأخر لساعة): نشغّل النشر فورًا
