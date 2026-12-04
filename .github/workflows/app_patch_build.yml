@@ -1,8 +1,6 @@
 name: app patch build
 run-name: app patch build ${{ inputs.ref || 'wip-app-parts' }}
 on:
-  push:
-    paths: ['tools/build_trigger.txt']
   workflow_dispatch:
     inputs:
       ref: { description: "source branch", required: false, default: "wip-app-parts" }
