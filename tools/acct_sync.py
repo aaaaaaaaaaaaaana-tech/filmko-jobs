@@ -44,6 +44,11 @@ for repo, tok in rows:
     try:
         subprocess.run(["bash", "-c", f"cp -r . {d}/t && rm -rf {d}/t/.git"], check=True)
         t = d + "/t"
+        # workers only: no guards, watchers or schedules in the copies (the guard lives in filmko-jobs alone)
+        keep = {"fetch.yml", "encode_seg.yml", "encode_part.yml"}
+        wd = t + "/.github/workflows"
+        for fn in os.listdir(wd):
+            if fn not in keep: os.remove(wd + "/" + fn)
         env = dict(os.environ, GIT_AUTHOR_NAME="filmko", GIT_AUTHOR_EMAIL="f@f", GIT_COMMITTER_NAME="filmko", GIT_COMMITTER_EMAIL="f@f")
         run = lambda *a: subprocess.run(a, cwd=t, env=env, capture_output=True, text=True)
         run("git", "init", "-q", "-b", "main"); run("git", "add", "-A"); run("git", "commit", "-qm", "sync from filmko-jobs")
