@@ -46,12 +46,14 @@ def main():
     _EPRX = re.compile(r"^(ak[a-z0-9]{10})(s[0-9]{2}e[0-9]{3})$"); _FILM = re.compile(r"^ak[a-z0-9]{10}$")
     other = sorted(i for i in ids if not _EPRX.match(i) and not _FILM.match(i))
     if other:
+      try:
         for td in docs(base + "/titles", t):
             tid = td["name"].split("/")[-1]
             for i in ids_of(td): work.setdefault(i, (tid, ""))
             if tid.startswith("ak"): continue
             for ed in docs(base + f"/titles/{tid}/episodes", t):
                 for i in ids_of(ed): work.setdefault(i, (tid, f"titles/{tid}/episodes/" + ed["name"].split("/")[-1]))
+      except Exception as e: print("titles scan skipped (quota?):", e)
     for i in sorted(ids):
         if i in work: continue
         if _FILM.match(i):
