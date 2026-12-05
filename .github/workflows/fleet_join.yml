@@ -27,7 +27,10 @@ jobs:
           printf '%s\n' "$X" | while read -r t; do [ -n "$t" ] && echo "::add-mask::$t"; done
           b64="$(base64 -w0 tools/fleet_encode_seg.yml)"
           printf 'mostafaahmed-gif/filmko-slices|%s\nadelelhanafe51-design/filmko-slices|%s\n' "$C" "$B" > /tmp/fleet.txt
-          OWN=$(GH_TOKEN="$D" gh api user -q .login); printf '%s/filmko-slices|%s\n' "$OWN" "$D" >> /tmp/fleet.txt
+          # الحساب الرابع ممكن يكون موقوف من GitHub: gh api user بيرجع 403 وbash -e بيوقف السكربت كله قبل أي حساب تاني
+          OWN=$(GH_TOKEN="$D" gh api user -q .login 2>/dev/null || true)
+          if [ -n "$OWN" ]; then printf '%s/filmko-slices|%s\n' "$OWN" "$D" >> /tmp/fleet.txt
+          else echo "account D unavailable (suspended or bad token), skipped"; fi
           ok=0
           mapfile -t TOKS <<< "$X"
           for t in "${TOKS[@]}"; do
