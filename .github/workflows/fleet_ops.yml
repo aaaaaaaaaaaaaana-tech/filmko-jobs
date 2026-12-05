@@ -40,6 +40,12 @@ jobs:
             [ -n "${ft:-}" ] || continue
             echo "::add-mask::$ft"
             u=$(curl -s -H "Authorization: Bearer $ft" https://api.github.com/user | jq -r '.login // "?"')
+            if [ "$ACT" = done ]; then
+              case "$fr $u" in *"$ONLY"*) ;; *) continue ;; esac
+              js=$(curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/releases/tags/part-$VID")
+              echo "== $fr part-$VID: $(printf '%s' "$js" | jq -r 'if .assets then ([.assets[]|"\\(.name)@\\(.updated_at)"]|join(" ")) else (.message // "none") end')"
+              continue
+            fi
             if [ "$ACT" = enc ]; then
               case "$fr $u" in *"$ONLY"*) ;; *) continue ;; esac
               TAG="v-$VID"
