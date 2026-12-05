@@ -626,7 +626,7 @@ def tmdb_full(tid, kind):
     codes = (det.get("origin_country") or []) if tvk else [c.get("iso_3166_1") for c in (det.get("production_countries") or [])]
     country = "، ".join([CTRY_AR.get(c, c) for c in codes if c][:2])
     yr = (det.get("first_air_date") if tvk else det.get("release_date")) or ""
-    return {"name": name, "year": yr[:4], "poster": ("https://image.tmdb.org/t/p/w500" + poster) if poster else "",
+    return {"name": name, "year": yr[:4], "releaseDate": (yr or "")[:10], "poster": ("https://image.tmdb.org/t/p/w500" + poster) if poster else "",
             "story": story, "rating": round((det.get("vote_average") or 0), 1),
             "genre": "، ".join([g.get("name", "") for g in (det.get("genres") or []) if g.get("name")]),
             "country": country, "language": LANGS_AR.get(lc, lc), "cast": cast, "tmdb": det.get("id"),
