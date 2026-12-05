@@ -12,6 +12,7 @@ const OK = ['ar_movie', 'fo_movie', 'ar_series', 'fo_series'];
 let map = {};
 try { map = JSON.parse(fs.readFileSync(MAPF, 'utf8')); } catch { console.log('no ' + MAPF + ': nothing to do'); process.exit(0); }
 const p = 'work/cat/index.json';
+if (!fs.existsSync(p)) { console.log('cat_fix_section: no build in this run (work/cat/index.json missing) - nothing to patch'); process.exit(0); }
 const idx = JSON.parse(fs.readFileSync(p, 'utf8'));
 const before = JSON.stringify(idx.titles);
 const out = [];

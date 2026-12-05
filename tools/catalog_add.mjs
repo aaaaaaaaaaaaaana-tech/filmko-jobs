@@ -63,5 +63,7 @@ console.log('order sample (first 5):', out.titles.slice(0, 5).map((t) => t.id + 
 const keep = JSON.stringify(out.titles.filter((t) => oldIds.has(t.id)).sort((x, y) => x.id < y.id ? -1 : 1)), was = JSON.stringify([...idx.titles].sort((x, y) => x.id < y.id ? -1 : 1));
 if (keep !== was || out.titles.length !== idx.titles.length + newTitles.length) { console.error('VERIFY FAIL: old entries changed, nothing written'); process.exit(2); }
 for (const [tid, ef] of Object.entries(epFiles)) put(`e/${tid}.json`, ef);
-if (newTitles.length || JSON.stringify(out.titles.map((t) => t.id)) !== JSON.stringify(idx.titles.map((t) => t.id)) || JSON.stringify(out.slides) !== JSON.stringify(idx.slides)) put('index.json', out);
+// اكتب الفهرس في كل دورة حتى لو مفيش إضافات: من غيره work/cat/index.json بيغيب، فالخطوة اللي بعده
+// (cat_index_from_moved) بتفشل، وcat_km والحارسين وapp.json والنشر كلهم بيتخطوا — يعني الكتالوج بيقف ساكن بين الإضافات.
+put('index.json', out);
 console.log(`catalog_add: old titles ${idx.titles.length} unchanged (byte-identical), new titles ${newTitles.length} [${newTitles.map((t) => t.id)}], new episodes ${ne}, new k files ${nk}`);
