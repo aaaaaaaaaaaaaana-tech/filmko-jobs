@@ -283,6 +283,92 @@ def cfg_set(**kw):
     fs_set("config/akwam", kw)
 
 
+# ---------------------------------------------------------------- الكتالوج الثابت
+# التطبيق بيعرض من الكتالوج الثابت /cat (index.json + e/<id>.json). الحارس بيقرا منه
+# منع التكرار وحالة الحلقات بدل Firestore، عشان مسار المسلسل يشتغل حتى وقراءة
+# Firestore واقفة (429) — الكتابة بس هي اللي محتاجة القاعدة.
+CAT_BASE = (os.environ.get("CAT_BASE") or "https://filmko-main.web.app/cat/").rstrip("/") + "/"
+_CAT = {}
+
+
+def _cat_json(name):
+    u = CAT_BASE + name + "?x=%d" % int(time.time() * 1000)
+    try:
+        r = urllib.request.Request(u, headers={"Cache-Control": "no-cache", "User-Agent": "filmko-guard"})
+        with urllib.request.urlopen(r, timeout=30) as f:
+            return json.loads(f.read().decode() or "{}")
+    except Exception as e:
+        log("  ! كتالوج ثابت:", name, str(e)[:60])
+        return None
+
+
+def cat_index():
+    if "idx" not in _CAT:
+        _CAT["idx"] = ((_cat_json("index.json") or {}).get("titles")) or []
+    return _CAT["idx"]
+
+
+def cat_eps(tid):
+    k = ("e", tid)
+    if k not in _CAT:
+        _CAT[k] = ((_cat_json("e/%s.json" % tid) or {}).get("eps")) or []
+    return _CAT[k]
+
+
+def cat_have(tid):
+    """حالة حلقات المسلسل من الكتالوج الثابت: {(موسم، رقم): فيها لينك تشغيل؟}"""
+    out = {}
+    for e in cat_eps(tid):
+        m = re.match(r"s(\d+)e(\d+)$", str(e.get("id") or ""))
+        if m:
+            out[(int(m.group(1)), int(m.group(2)))] = any(re.match(r"^play\d+$", str(k)) for k in (e.get("d") or {}))
+    return out
+
+
+def cat_plain(tid, sealed):
+    """فك بصمة مدخل الكتالوج بمفتاح التطبيق نفسه (node + SEAL_KEY)"""
+    if not (os.environ.get("SEAL_KEY") and sealed):
+        return {}
+    try:
+        r = subprocess.run(["node", "tools/sealdec.mjs", str(tid), str(sealed)],
+                           capture_output=True, text=True, timeout=60)
+        return json.loads(r.stdout) if r.returncode == 0 and (r.stdout or "").strip() else {}
+    except Exception:
+        return {}
+
+
+def cat_find(title, year, kind, tmdb=0):
+    """نفس المسلسل في الكتالوج الثابت: المعرّف المحسوب، وإلا TMDb id من البصمة. بدون أي قراءة Firestore."""
+    titles = cat_index()
+    if not titles:
+        return ""
+    tid = "ak" + cat_key(title, year, kind)[:10]
+    if tid in [str(t.get("id")) for t in titles]:
+        return tid
+    if tmdb:
+        for t in titles:
+            i = str(t.get("id") or "")
+            if not i.startswith("ak"):
+                continue
+            p = cat_plain(i, ((t.get("d") or {}).get("_c")))
+            if p and str(p.get("tmdb") or "") == str(tmdb) and str(p.get("type") or "") == "series":
+                return i
+    return ""
+
+
+def cat_series_pages():
+    """صفحات المسلسلات المنشورة من الكتالوج الثابت: [(id, page)] — بديل قراءة Firestore"""
+    out = []
+    for t in cat_index():
+        i = str(t.get("id") or "")
+        if not i.startswith("ak"):
+            continue
+        p = cat_plain(i, ((t.get("d") or {}).get("_c")))
+        if p and str(p.get("type") or "") == "series" and p.get("page"):
+            out.append((i, str(p.get("page"))))
+    return out
+
+
 def _as_dict(v):
     """قيمة الإعداد قد ترجع نص JSON (إعداد قديم/نسخة lastgood) — نحوّلها قاموس دايماً"""
     if isinstance(v, dict):
@@ -319,8 +405,17 @@ def norm(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+SEASON_SUFFIX = re.compile(r"\s*(?:[-\u2013\u2014:|]\s*)?(?:الموسم\s+(?:الاول|الأول|الثاني|الثالث|الرابع|الخامس|السادس|السابع|الثامن|التاسع|العاشر|\d+)|season\s*\d+)\s*$", re.I)
+
+
+def base_title(t):
+    """اسم العمل من غير لاحقة الموسم: عشان موسم 2 يتحسب نفس المسلسل مش مسلسل جديد."""
+    return SEASON_SUFFIX.sub("", (t or "")).strip()
+
+
 def cat_key(title, year, kind):
-    return hashlib.sha1(("%s|%s|%s" % (norm(title), year or "", kind)).encode()).hexdigest()[:20]
+    t = base_title(title) if kind == "series" else title
+    return hashlib.sha1(("%s|%s|%s" % (norm(t), year or "", kind)).encode()).hexdigest()[:20]
 
 
 def src_key(url):
@@ -816,6 +911,8 @@ def make_title(item_id, info, meta, sec):
         _sp = "tools/cat_seed_auto.json"
         _cur = json.load(open(_sp)) if os.path.exists(_sp) else []
         _ent = {k: body.get(k) for k in ("id", "name", "year", "type", "section", "tmdb", "poster", "story")}
+        _ent["page"] = info.get("url") or ""
+        _ent["src"] = sec
         _cur = [x for x in _cur if x.get("id") != body["id"]] + [_ent]
         json.dump(_cur, open(_sp, "w"), ensure_ascii=False, indent=0)
         log("    seed:", body["id"], body["name"])
@@ -1006,7 +1103,12 @@ def take_series(info, sec):
         if meta and meta.get("tmdb") and meta.get("poster") and meta.get("name"):
             break
         time.sleep(6)
-    item_id, how = find_series_doc(info, meta)
+    item_id, how = ("", "")
+    if not RO[0]:
+        item_id, how = find_series_doc(info, meta)
+    if not item_id:
+        item_id = cat_find(info["title"], info["year"], info["kind"], int((meta or {}).get("tmdb") or 0))
+        how = "static" if item_id else ""
     if not item_id and not (meta and meta.get("tmdb") and meta.get("poster") and meta.get("name")):
         log("   ! TMDb ناقص لـ", info["title"], "- المسلسل مش هيتنشر لحد ما بياناته تكمل (بوستر+اسم+سنة+نوع)، هنحاول في التشغيلة الجاية")
         applog("wait-tmdb-ak" + cat_key(info["title"], info["year"], info["kind"])[:10], "مسلسل مستني بيانات TMDb كاملة قبل النشر - %s" % info["title"])
@@ -1019,7 +1121,11 @@ def take_series(info, sec):
         make_title(item_id, info, meta, sec)
     # الترتيب إجباري: موسم أحدث ما ينزلش قبل ما اللي قبله يكتمل (كل حلقاته منشورة)، والحلقات جوه الموسم بالترتيب بدون فجوات
     cur_season = eps[0]["season"]
-    have_map = ep_have(item_id) if how else {}
+    have_map = {}
+    if item_id:
+        have_map = ep_have(item_id) if (how and how != "static") else {}
+        if not have_map:
+            have_map = cat_have(item_id)
     if cur_season > 1:
         tmid = int((meta or {}).get("tmdb") or 0)
         for ps in range(1, cur_season):
@@ -1050,6 +1156,9 @@ def take_series(info, sec):
         doc = "titles/%s/episodes/%s" % (item_id, sk)
         es, eident = src_key(e["url"])
         epath = srckey_path(es, "ep" + (eident or hashlib.sha1(e["url"].encode()).hexdigest()[:8]))
+        if have_map.get((e["season"], e["number"])):
+            have += 1
+            continue    # الحلقة ظاهرة في الكتالوج اللي التطبيق بيعرضه: مفيش إعادة تنزيل
         edoc = fs_get_fields(doc)
         if any(str(k).startswith("play") for k in edoc):
             have += 1
@@ -1093,9 +1202,6 @@ def take_series(info, sec):
 def take(info, sec):
     """عمل واحد: كتالوج → أعلى جودة → تأكيد الملف → إرسال للمهام"""
     if info.get("kind") == "series":
-        if RO[0]:
-            log("   = مسلسل:", info.get("title"), "— مؤجل لحد ما القراءة ترجع (الترتيب والاكتمال محتاجين قراءة)")
-            return "none"
         return take_series(info, sec)
     # 1) مفتاح المصدر الأول: نفس العمل من نفس المصدر = نفس المستند، مهما اتغيّر اسمه
     src, ident = src_key(info.get("url", ""))
@@ -1393,6 +1499,8 @@ def main():
         only = os.environ.get("ONLY_URL", "").strip()
         urls = [only] if only else [str(f.get("page")) for _, f in (fs_query("catalog") or [])
                                     if str(f.get("kind")) == "series" and f.get("page")]
+        if not urls and not only:
+            urls = [p for _, p in cat_series_pages()]   # قراءة Firestore واقفة: الكتالوج الثابت
         if not only and not _series_on():
             log("المسلسلات مقفولة (series_enabled=false) — مفيش كشف حلقات")
             return 0
@@ -1562,11 +1670,12 @@ def main():
     CAP = MAX_ITEMS    # أقصى 6 أعمال جديدة في الدورة (المستخدم ضاعف الحد من 3 لـ6 الساعة 4:14)
     if akwam_src and _series_on() and not os.environ.get("ONLY_URL"):
         # أولوية للمسلسلات الناقصة (موسم/حلقات لسه ما نزلتش بالترتيب) قبل أي فيلم جديد
-        for _, f in (fs_query("catalog") or []):
+        _rows = [f for _, f in (fs_query("catalog") or []) if str(f.get("kind")) == "series" and f.get("page")]
+        if not _rows:
+            _rows = [{"page": p} for _, p in cat_series_pages()]   # قراءة Firestore واقفة: الكتالوج الثابت
+        for f in _rows:
             if total_new >= CAP:
                 break
-            if str(f.get("kind")) != "series" or not f.get("page"):
-                continue
             try:
                 info = item_info(str(f.get("page")))
                 if info and take(info, "as") == "new":
