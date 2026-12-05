@@ -1,19 +1,19 @@
 {
- "verified_at": "2026-12-05T15:56:32.347Z",
+ "verified_at": "2026-12-05T16:54:26.540Z",
  "rule": "published = id present in live /cat/index.json OR in Firestore titles. moved.txt is a claim only.",
  "sources": {
   "moved": "ok",
-  "static": "ok:41",
+  "static": "ok:44",
   "firestore": "error:fs list titles: 429"
  },
  "counts": {
-  "moved_lines": 89,
-  "static_titles": 41,
+  "moved_lines": 90,
+  "static_titles": 44,
   "firestore_titles": 0,
-  "verified": 41,
-  "claimed_but_not_verified": 60,
+  "verified": 44,
+  "claimed_but_not_verified": 59,
   "verified_missing_from_static": 0,
-  "verified_not_in_moved": 12
+  "verified_not_in_moved": 13
  },
  "verified": [
   "ak0d118d2b9e",
@@ -50,12 +50,15 @@
   "akc8ba1f00ba",
   "akc944581533",
   "akca7feb05cf",
+  "akcb8b440e8f",
   "akceb528bd9c",
   "akd52e6597f8",
   "akd8e0004a4f",
+  "akd9570ec771",
   "akd9830b9ddb",
   "akd9a34802bc",
   "ake2f7342936",
+  "akf3c181964b",
   "akfebc678e01"
  ],
  "claimed_but_not_verified": [
@@ -114,10 +117,9 @@
   "akaab3bf9473",
   "akbb91818e76",
   "akca6a5d3b8fs01e004",
-  "akcb8b440e8f",
   "akceb528bd9cs01e005",
   "akd8e0004a4fs01e001",
-  "akf3c181964b",
+  "akd9570ec771s01e001",
   "akfae46b921b"
  ],
  "verified_missing_from_static": [],
@@ -133,7 +135,8 @@
   "ak9d752fc604",
   "ak9ffc10589c",
   "akceb528bd9c",
-  "akd8e0004a4f"
+  "akd8e0004a4f",
+  "akd9570ec771"
  ],
  "rows": [
   {
@@ -762,9 +765,9 @@
   {
    "id": "akcb8b440e8f",
    "moved": true,
-   "in_static": false,
+   "in_static": true,
    "in_firestore": false,
-   "verified": false
+   "verified": true
   },
   {
    "id": "akceb528bd9c",
@@ -802,6 +805,20 @@
    "verified": false
   },
   {
+   "id": "akd9570ec771",
+   "moved": false,
+   "in_static": true,
+   "in_firestore": false,
+   "verified": true
+  },
+  {
+   "id": "akd9570ec771s01e001",
+   "moved": true,
+   "in_static": false,
+   "in_firestore": false,
+   "verified": false
+  },
+  {
    "id": "akd9830b9ddb",
    "moved": true,
    "in_static": true,
@@ -825,9 +842,9 @@
   {
    "id": "akf3c181964b",
    "moved": true,
-   "in_static": false,
+   "in_static": true,
    "in_firestore": false,
-   "verified": false
+   "verified": true
   },
   {
    "id": "akfae46b921b",
