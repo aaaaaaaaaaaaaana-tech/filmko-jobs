@@ -1,0 +1,48 @@
+name: mirror sync
+run-name: mirror sync ${{ inputs.sha }}
+# يرفع نفس الـAPK المنشور (بدون إعادة بناء) لريل app-latest في filmko-mirror،
+# لأن /app.apk و /filmko.apk على الهوستنج مجرد 302 للريل ده.
+on:
+  workflow_dispatch:
+    inputs:
+      url: { description: "source APK url (already published)", required: true }
+      sha: { description: "expected sha256", required: true }
+      size: { description: "expected size in bytes", required: false, default: "" }
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: download and verify
+        run: |
+          set -eu
+          curl -sL --retry 3 -o /tmp/filmko.apk "${{ inputs.url }}"
+          A=$(sha256sum /tmp/filmko.apk | cut -d' ' -f1); S=$(stat -c%s /tmp/filmko.apk)
+          echo "downloaded sha256=$A size=$S"
+          [ "$A" = "${{ inputs.sha }}" ] || { echo "SOURCE DOES NOT MATCH EXPECTED SHA"; exit 1; }
+          echo "sha=$A" >> "$GITHUB_OUTPUT"; echo "size=$S" >> "$GITHUB_OUTPUT"
+        id: dl
+      - name: upload to the mirror release
+        env:
+          MT: ${{ secrets.MOSTAFA_TOKEN }}
+        run: |
+          set -eu
+          [ -n "${MT:-}" ] || { echo "MOSTAFA_TOKEN missing"; exit 1; }
+          GH_TOKEN="$MT" gh release view app-latest -R mostafaahmed-gif/filmko-mirror >/dev/null 2>&1 \
+            || GH_TOKEN="$MT" gh release create app-latest -R mostafaahmed-gif/filmko-mirror -t app-latest -n "Filmko APK (latest)" --prerelease
+          GH_TOKEN="$MT" gh release upload app-latest /tmp/filmko.apk -R mostafaahmed-gif/filmko-mirror --clobber
+      - name: prove the live links match
+        run: |
+          set -eu
+          sleep 5
+          B="${{ steps.dl.outputs.sha }}"
+          for u in "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk" \
+                   "https://filmko-main.web.app/app.apk" "https://filmko-main.web.app/filmko.apk"; do
+            curl -sL --retry 3 -o /tmp/x.apk "$u"
+            A=$(sha256sum /tmp/x.apk | cut -d' ' -f1)
+            echo "$u -> sha256=$A size=$(stat -c%s /tmp/x.apk) match=$([ "$A" = "$B" ] && echo YES || echo NO)"
+            [ "$A" = "$B" ] || { echo "MISMATCH: $u"; exit 1; }
+          done
+          echo "all mirror links serve $B"
