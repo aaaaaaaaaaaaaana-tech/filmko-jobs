@@ -1,0 +1,36 @@
+name: hf restore
+run-name: hf restore ${{ inputs.sha256 }}
+# يرجع نسخة معيّنة على HF (وبالتالي worker اللي بيقرأ منها) من لينك موجود، ويتحقق من الـsha قبل وبعد.
+on:
+  workflow_dispatch:
+    inputs:
+      url: { description: "source apk url (must already serve the wanted version)", required: true }
+      sha256: { description: "expected sha256", required: true }
+permissions:
+  contents: read
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: restore
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -eu
+          URL="${{ inputs.url }}"; WANT="${{ inputs.sha256 }}"
+          curl -sSL --max-time 180 -o /tmp/a.apk "$URL"
+          GOT=$(sha256sum /tmp/a.apk | cut -d' ' -f1)
+          echo "downloaded sha=$GOT size=$(stat -c%s /tmp/a.apk)"
+          [ "$GOT" = "$WANT" ] || { echo "source does not serve the wanted build"; exit 1; }
+          pip install -q huggingface_hub
+          python3 -c "import os;from huggingface_hub import HfApi;HfApi(token=os.environ['HF_TOKEN']).upload_file(path_or_fileobj='/tmp/a.apk',path_in_repo='filmko.apk',repo_id='maser0000000/filmko-storage',repo_type='dataset');print('hf uploaded')"
+          sleep 5
+          for i in 1 2 3 4 5; do
+            curl -sSL --max-time 180 -o /tmp/b.apk "https://huggingface.co/datasets/maser0000000/filmko-storage/resolve/main/filmko.apk" || true
+            B=$(sha256sum /tmp/b.apk | cut -d' ' -f1)
+            echo "hf live sha=$B size=$(stat -c%s /tmp/b.apk)"
+            [ "$B" = "$WANT" ] && { echo "HF RESTORED"; exit 0; }
+            sleep 15
+          done
+          echo "HF still differs"; exit 1
