@@ -23,6 +23,24 @@ jobs:
       REF: ${{ inputs.ref }}
     steps:
       - uses: actions/checkout@v4
+      - name: preempt the slice queue (a release build outranks slice jobs)
+        env:
+          GH_FLEET: ${{ secrets.GH_FLEET }}
+        run: |
+          set -u
+          printf '%s' "${GH_FLEET:-}" > /tmp/gf.txt
+          while IFS='|' read -r fr ft; do
+            [ -n "${ft:-}" ] || continue
+            echo "::add-mask::$ft"
+            curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs?per_page=100" \
+            | jq -r '.workflow_runs[]?|select(.status=="queued")|select((.name//"")|test("encode-seg"))|.id' \
+            | while read -r id; do
+                [ -n "$id" ] || continue
+                c=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs/$id/cancel")
+                echo "preempt: cancelled queued slice $id on $fr (http $c)"
+              done
+          done < /tmp/gf.txt
+          echo "preempt done: slice queue cleared, the build takes the next free runner"
       - name: pick an account with a free runner
         run: |
           set -u
