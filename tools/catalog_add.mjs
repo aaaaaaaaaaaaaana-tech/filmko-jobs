@@ -49,7 +49,7 @@ for (const a of adds) {
 }
 const out = { ...idx, titles: [...idx.titles, ...newTitles] };
 // order: newest PRODUCTION date first (release date, then year), createdAt only as the tiebreak (Adel 02:49). The date lives inside the sealed _c, so decrypt it here with SEAL_KEY.
-const prodKey = (t) => { try { const c = sealDec(KEY, t.id, t.d._c); const rd = String(c.releaseDate || c.release_date || c.date || ''); const y = Number(c.year) || 0; return [rd.slice(0, 10) || (y ? y + '-00-00' : ''), y]; } catch { return ['', 0]; } };
+const prodKey = (t) => { try { const c = sealDec(KEY, t.id, t.d._c); const rd = String(c.rd || c.releaseDate || c.release_date || c.date || ''); const y = Number(c.year) || 0; return [rd.slice(0, 10) || (y ? y + '-00-00' : ''), y]; } catch { return ['', 0]; } };
 const pk = new Map(out.titles.map((t) => [t.id, prodKey(t)]));
 out.titles.sort((x, y) => { const a = pk.get(x.id), b = pk.get(y.id); return (b[0] > a[0] ? 1 : b[0] < a[0] ? -1 : 0) || (y.d.createdAt || 0) - (x.d.createdAt || 0); }); out.at = Date.now();
 out.slides = [...out.titles].sort((x, y) => (y.d.createdAt || 0) - (x.d.createdAt || 0)).slice(0, 12).map((t) => t.id);   // top carousel: newest ADDED first (createdAt)

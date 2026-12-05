@@ -57,7 +57,7 @@ for (const d of docs) {
   if (!sealed) { skipped++; continue; }
   let t; try { t = sealDec(process.env.SEAL_KEY, id, sealed); } catch { skipped++; continue; }
   const tv = t.type === 'series';
-  const need = empty(t.releaseDate) || empty(t.poster) || empty(t.story) || empty(t.cast) || empty(t.castIds) || empty(t.genre) || empty(t.country) || empty(t.language) || empty(t.year) || !['ar_movie', 'fo_movie', 'ar_series', 'fo_series'].includes(t.section);
+  const need = empty(t.rd) || empty(t.releaseDate) || empty(t.poster) || empty(t.story) || empty(t.cast) || empty(t.castIds) || empty(t.genre) || empty(t.country) || empty(t.language) || empty(t.year) || !['ar_movie', 'fo_movie', 'ar_series', 'fo_series'].includes(t.section);
   if (!need) { skipped++; continue; }
   const tid = Number(t.tmdb) || await find(t.name, t.year, tv);
   if (!tid) { nomatch++; console.log('no confident TMDb match for', id); continue; }
@@ -75,7 +75,7 @@ for (const d of docs) {
   const yr = ((tv ? det.first_air_date : det.release_date) || '').slice(0, 4);
   const fill = {
     name: name, poster: poster ? 'https://image.tmdb.org/t/p/w500' + poster : '', story,
-    year: yr, releaseDate: ((tv ? det.first_air_date : det.release_date) || '').slice(0, 10), rating: Math.round((det.vote_average || 0) * 10) / 10,
+    year: yr, releaseDate: ((tv ? det.first_air_date : det.release_date) || '').slice(0, 10), rd: ((tv ? det.first_air_date : det.release_date) || '').slice(0, 10), rating: Math.round((det.vote_average || 0) * 10) / 10,
     genre: (det.genres || []).map((g) => g.name).filter(Boolean).join('، '),
     country: codes.filter(Boolean).slice(0, 2).map(region).join('، '),
     language: LANGS[lc] || lc, cast: crew.map((c) => c.name), castIds: crew.map((c) => c.id),

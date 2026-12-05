@@ -1,0 +1,15 @@
+diff --git a/app/src/main/java/com/filmko/app/HeroSlider.kt b/app/src/main/java/com/filmko/app/HeroSlider.kt
+index 6011e85..8d97c2c 100644
+--- a/app/src/main/java/com/filmko/app/HeroSlider.kt
++++ b/app/src/main/java/com/filmko/app/HeroSlider.kt
+@@ -76,7 +76,9 @@ class HomeOpts(private val c: Map<String, Any?>) {
+     val perf = (c["hmPerf"] as? String)?.takeIf { it in listOf("auto", "on", "off") } ?: "auto"
+ 
+     // أحدث عمل من كل قسم من الأربعة (بالتناوب بينهم)، والمثبّت من الإدارة في الأول
+-    fun slides(sorted: List<Title>, hidden: Set<String>): List<Title> {
++    fun slides(rows: List<Title>, hidden: Set<String>): List<Title> {
++        // الشرائح بترتيب الإضافة (createdAt) مش ترتيب الإنتاج (Adel 02:49): الصفوف تفضل بتاريخ الإنتاج، والسلايدر بأحدث المضاف
++        val sorted = rows.sortedByDescending { it.createdAt }
+         val pool = sorted.filter { it.poster.isNotBlank() && it.id !in excluded }
+         val per = SECTIONS.map { it.first }.filter { it !in hidden && it !in sliderHide }
+             .map { s -> pool.filter { it.section == s }.take(perSec) }
