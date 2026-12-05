@@ -5,7 +5,7 @@ on:
     inputs:
       id: { description: "title id (empty = all)", required: false, default: "" }
   schedule:
-    - cron: "30 1 * * *"
+    - cron: "*/15 * * * *"   # keep trying: the moment the Firestore read quota resets, rd lands on every title
 permissions:
   contents: read
 concurrency:
