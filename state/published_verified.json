@@ -1,5 +1,5 @@
 {
- "verified_at": "2026-12-05T08:59:31.260Z",
+ "verified_at": "2026-12-05T10:59:07.209Z",
  "rule": "published = id present in live /cat/index.json OR in Firestore titles. moved.txt is a claim only.",
  "sources": {
   "moved": "ok",
@@ -7,15 +7,16 @@
   "firestore": "error:fs list titles: 429"
  },
  "counts": {
-  "moved_lines": 84,
+  "moved_lines": 86,
   "static_titles": 37,
   "firestore_titles": 0,
   "verified": 37,
-  "claimed_but_not_verified": 56,
+  "claimed_but_not_verified": 58,
   "verified_missing_from_static": 0,
   "verified_not_in_moved": 9
  },
  "verified": [
+  "ak0d118d2b9e",
   "ak14509016cb",
   "ak38494d7a47",
   "ak41f06044a1",
@@ -33,6 +34,7 @@
   "ak7ec430ce5a",
   "ak80ce584c76",
   "ak8851232043",
+  "ak8c9f3cd396",
   "ak939316fa79",
   "ak9c5f84a249",
   "ak9d752fc604",
@@ -45,17 +47,14 @@
   "akc8ba1f00ba",
   "akc944581533",
   "akca7feb05cf",
-  "akcb8b440e8f",
   "akceb528bd9c",
   "akd52e6597f8",
   "akd9830b9ddb",
   "akd9a34802bc",
   "ake2f7342936",
-  "akf3c181964b",
   "akfebc678e01"
  ],
  "claimed_but_not_verified": [
-  "ak0d118d2b9e",
   "ak20c6ad30fds01e001",
   "ak20c6ad30fds01e003",
   "ak4e87ef2121s01e001",
@@ -84,6 +83,7 @@
   "ak54bd51f8d2s01e007",
   "ak54bd51f8d2s01e008",
   "ak54bd51f8d2s01e009",
+  "ak54bd51f8d2s01e010",
   "ak55f497a2a5s01e004",
   "ak55f497a2a5s01e006",
   "ak57dae679b7",
@@ -109,7 +109,9 @@
   "akaab3bf9473",
   "akbb91818e76",
   "akca6a5d3b8fs01e004",
+  "akcb8b440e8f",
   "akceb528bd9cs01e005",
+  "akf3c181964b",
   "akfae46b921b"
  ],
  "verified_missing_from_static": [],
@@ -128,9 +130,9 @@
   {
    "id": "ak0d118d2b9e",
    "moved": true,
-   "in_static": false,
+   "in_static": true,
    "in_firestore": false,
-   "verified": false
+   "verified": true
   },
   {
    "id": "ak14509016cb",
@@ -385,6 +387,13 @@
    "verified": false
   },
   {
+   "id": "ak54bd51f8d2s01e010",
+   "moved": true,
+   "in_static": false,
+   "in_firestore": false,
+   "verified": false
+  },
+  {
    "id": "ak55f497a2a5s01e004",
    "moved": true,
    "in_static": false,
@@ -491,6 +500,13 @@
   },
   {
    "id": "ak8851232043",
+   "moved": true,
+   "in_static": true,
+   "in_firestore": false,
+   "verified": true
+  },
+  {
+   "id": "ak8c9f3cd396",
    "moved": true,
    "in_static": true,
    "in_firestore": false,
@@ -709,9 +725,9 @@
   {
    "id": "akcb8b440e8f",
    "moved": true,
-   "in_static": true,
+   "in_static": false,
    "in_firestore": false,
-   "verified": true
+   "verified": false
   },
   {
    "id": "akceb528bd9c",
@@ -758,9 +774,9 @@
   {
    "id": "akf3c181964b",
    "moved": true,
-   "in_static": true,
+   "in_static": false,
    "in_firestore": false,
-   "verified": true
+   "verified": false
   },
   {
    "id": "akfae46b921b",
