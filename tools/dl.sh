@@ -41,9 +41,11 @@ src_is_video() { # $1 ملف  $2 رابط (اختياري: مقارنة الحج
   case "$sz" in ''|*[!0-9]*) sz=0 ;; esac
   if [ "$sz" -lt 1048576 ]; then echo "dl: file too small ($sz bytes)" >&2; return 1; fi
   if [ -n "$u" ]; then
-    cl="$(curl -sIL --max-time 20 --connect-timeout 8 -A "$SRC_UA" -e "$SRC_REF_DEFAULT" "$u" 2>/dev/null | tr -d '\r' | awk 'BEGIN{IGNORECASE=1}/^content-length:/{v=$2}END{print v}')"
+    # -k: مضيفين زي dl365s عندهم سلسلة شهادة ناقصة، فبلا -k الـHEAD بيرجع فاضي و Content-Length بيبقى 0،
+    # وفحص القطع ما بيشتغلش خالص (مقيس: 3 محاولات كلها ملفات مقطوعة والرسالة "no packets readable")
+    cl="$(curl -skIL --max-time 20 --connect-timeout 8 -A "$SRC_UA" -e "$SRC_REF_DEFAULT" "$u" 2>/dev/null | tr -d '\r' | awk 'BEGIN{IGNORECASE=1}/^content-length:/{v=$2}END{print v}')"
     case "$cl" in ''|*[!0-9]*) cl=0 ;; esac
-    if [ "$cl" -gt 1048576 ] && [ "$sz" -lt $(( cl * 98 / 100 )) ]; then echo "dl: truncated - got $sz of $cl bytes" >&2; return 1; fi
+    if [ "$cl" -gt 1048576 ] && [ "$sz" -lt $(( cl * 98 / 100 )) ]; then echo "dl: truncated - got $sz of $cl bytes" >&2; return 2; fi
   fi
   h="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$f" 2>/dev/null | head -n1 | tr -d '\r' || true)"
   case "$h" in ''|*[!0-9]*) return 1 ;; esac
@@ -59,7 +61,7 @@ src_is_video() { # $1 ملف  $2 رابط (اختياري: مقارنة الحج
   case "$p" in ''|*[!0-9]*) echo "dl: no packets readable" >&2; return 1 ;; esac
   exp="$(awk -v d="$d" -v r="$r" 'BEGIN{ if (r ~ /^[0-9]+\/[0-9]+$/) { split(r,a,"/"); if (a[2]+0>0) printf "%d", d*a[1]/a[2]; else print 0 } else if (r ~ /^[0-9.]+$/) printf "%d", d*r; else print 0 }')"
   case "$exp" in ''|*[!0-9]*) exp=0 ;; esac
-  if [ "$exp" -gt 0 ] && [ "$p" -lt $(( exp * 97 / 100 )) ]; then echo "dl: truncated - $p of $exp frames present" >&2; return 1; fi
+  if [ "$exp" -gt 0 ] && [ "$p" -lt $(( exp * 97 / 100 )) ]; then echo "dl: truncated - $p of $exp frames present" >&2; return 2; fi
   return 0
 }
 
@@ -150,10 +152,12 @@ dl_get_video() {
           if [ -n "$d" ]; then u="$d"; echo "dl: fresh direct link (retry) $(printf '%s' "$d" | cut -c1-80)" >&2; fi
         fi
         x=4
+        rm -f "$out"   # لينك جديد = ملف جديد: الجزء القديم بتاع رابط تاني
       else
         x=16
       fi
-      rm -f "$out"
+      # ملف مقطوع مش ملف بايظ: بنسيب الجزء ونكمل عليه (aria2 -c) بدل ما نبدأ من الصفر كل مرة
+      if [ "$i" = 1 ] || [ -f "$out" ]; then :; else rm -f "$out"; fi
       if [ "$i" = 1 ]; then
         aria2c -x$x -s$x -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K \
           --file-allocation=none --summary-interval=60 --check-certificate=true ${ref:+--referer="$ref"} \
@@ -163,7 +167,13 @@ dl_get_video() {
           --file-allocation=none --summary-interval=60 --check-certificate=false ${ref:+--referer="$ref"} \
           -d "$dir" -o "$(basename "$out")" "$u" >/dev/null 2>&1 || true
       fi
-      if src_is_video "$out" "$u"; then return 0; fi
+      src_is_video "$out" "$u"; local rc=$?
+      [ "$rc" = 0 ] && return 0
+      if [ "$rc" = 2 ] && [ "$i" = 1 ]; then
+        echo "dl: truncated, resuming the same link once more" >&2
+        i=0   # يكمل دورة تانية بنفس الرابط وبـ16 اتصال، والملف الجزئي مكانه
+        continue
+      fi
     done
     rm -f "$out"
     echo "dl: not a playable video, next source" >&2
