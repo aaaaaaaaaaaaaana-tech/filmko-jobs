@@ -1,19 +1,19 @@
 {
- "verified_at": "2026-12-05T10:59:07.209Z",
+ "verified_at": "2026-12-05T11:56:38.497Z",
  "rule": "published = id present in live /cat/index.json OR in Firestore titles. moved.txt is a claim only.",
  "sources": {
   "moved": "ok",
-  "static": "ok:37",
+  "static": "ok:39",
   "firestore": "error:fs list titles: 429"
  },
  "counts": {
-  "moved_lines": 86,
-  "static_titles": 37,
+  "moved_lines": 87,
+  "static_titles": 39,
   "firestore_titles": 0,
-  "verified": 37,
+  "verified": 39,
   "claimed_but_not_verified": 58,
   "verified_missing_from_static": 0,
-  "verified_not_in_moved": 9
+  "verified_not_in_moved": 10
  },
  "verified": [
   "ak0d118d2b9e",
@@ -31,6 +31,7 @@
   "ak63dbed7f85",
   "ak66a6af9329",
   "ak698a90d3af",
+  "ak71257c6399",
   "ak7ec430ce5a",
   "ak80ce584c76",
   "ak8851232043",
@@ -49,6 +50,7 @@
   "akca7feb05cf",
   "akceb528bd9c",
   "akd52e6597f8",
+  "akd8e0004a4f",
   "akd9830b9ddb",
   "akd9a34802bc",
   "ake2f7342936",
@@ -90,7 +92,6 @@
   "ak61167214ads01e002",
   "ak61167214ads01e006",
   "ak63b951d04ds01e001",
-  "ak71257c6399",
   "ak9649b44c0e",
   "ak98a1171cd5",
   "ak9c5f84a249s01e027",
@@ -111,6 +112,7 @@
   "akca6a5d3b8fs01e004",
   "akcb8b440e8f",
   "akceb528bd9cs01e005",
+  "akd8e0004a4fs01e001",
   "akf3c181964b",
   "akfae46b921b"
  ],
@@ -124,7 +126,8 @@
   "ak63b951d04d",
   "ak9c5f84a249",
   "ak9d752fc604",
-  "akceb528bd9c"
+  "akceb528bd9c",
+  "akd8e0004a4f"
  ],
  "rows": [
   {
@@ -480,9 +483,9 @@
   {
    "id": "ak71257c6399",
    "moved": true,
-   "in_static": false,
+   "in_static": true,
    "in_firestore": false,
-   "verified": false
+   "verified": true
   },
   {
    "id": "ak7ec430ce5a",
@@ -749,6 +752,20 @@
    "in_static": true,
    "in_firestore": false,
    "verified": true
+  },
+  {
+   "id": "akd8e0004a4f",
+   "moved": false,
+   "in_static": true,
+   "in_firestore": false,
+   "verified": true
+  },
+  {
+   "id": "akd8e0004a4fs01e001",
+   "moved": true,
+   "in_static": false,
+   "in_firestore": false,
+   "verified": false
   },
   {
    "id": "akd9830b9ddb",
