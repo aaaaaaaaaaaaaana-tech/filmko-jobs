@@ -55,7 +55,7 @@ jobs:
           printf '%s %s %s' "$IDX" "$START" "$LEN" | grep -Eq '^[0-9]+ [0-9]+ [0-9]+$' || { echo "bad numbers"; exit 1; }
           printf '%s' "$QUALS" | grep -Eq '^[0-9 ]+$' || { echo "bad qualities"; exit 1; }
           mkdir -p work; SRC=work/src.bin
-          HR="${HOME_REPO:-$GITHUB_REPOSITORY}"
+          HR="${HOME_REPO:-aaaaaaaaaaaaaana-tech/filmko-jobs}"  # التوكن هنا بتاع الحساب الرئيسي؛ لو HOME_REPO فاضي والهدف بقى مستودع الحساب نفسه الرفع بيفشل 403 (حصل مع ak1359: 11 شريحة قعدت 40 دقيقة بلا نبض ولا done)
           # نبض الشريحة: seg_watch بيلغي أي شريحة مالهاش نبض متحرك (7 أو 25 دقيقة حسب وجود نبض سابق).
           # القالب ده كان ناسيه، فكل شرائح الأسطول كانت بتتلغي وهي شغالة صح (مقيس: 2 شريحة اتلغت 14:26
           # والـpart release في المستودع الرئيسي فيه 0 أصول = مفيش hb خالص).
