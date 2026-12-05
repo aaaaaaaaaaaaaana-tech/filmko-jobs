@@ -85,7 +85,9 @@ jobs:
                 { printf '%s\n' "$url"; printf '%s\n' "$srcs"; printf '%s\n' "$ref"; } | while IFS= read -r m; do [ -n "$m" ] && echo "::add-mask::$m"; done
               fi
               nacc="$(jq -r '.nacc // 1' "/tmp/d-$vid.json")"
-              if [ "${#R[@]}" -lt "$nacc" ] && [ $(( now - dts )) -lt 1800 ]; then echo "$TAG: only ${#R[@]} of $nacc accounts reachable, skipping this pass (no re-dispatch on partial data)"; continue; fi
+              # nacc في det.json اتكتب وقت ما كان فيه 5 حسابات؛ p4w8x اتوقف نهائياً فبقى 4. الشرط القديم كان بيمنع أي إرسال لأي فيلم أحدث من 30 دقيقة (وده اللي خلا المقاعد فاضية).
+              nacc_min=$(( nacc < 2 ? nacc : 2 ))
+              if [ "${#R[@]}" -lt "$nacc_min" ]; then echo "$TAG: only ${#R[@]} of $nacc accounts reachable, skipping this pass"; continue; fi
               have="$(for i in "${!R[@]}"; do ghx "$i" release view "part-$vid" -R "${R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u)"
               HBL="$(for i in "${!R[@]}"; do ghx "$i" release view "part-$vid" -R "${R[$i]}" --json assets -q '.assets[]|select(.name|startswith("hb-"))|"\(.name) \(.updatedAt)"' 2>/dev/null; done)"
               nd="$(printf '%s\n' "$have" | grep -cE '^done-[0-9]+\.txt$' || true)"; case "$nd" in ''|*[!0-9]*) nd=0 ;; esac
