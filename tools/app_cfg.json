@@ -1,16 +1,16 @@
 {
- "cfg": {
-  "latestCode": 150,
-  "latestName": "2.8.65",
-  "minCode": 150,
-  "apkUrl": "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk",
-  "apkSha256": "e71ebf8daa6de4548cc5da6c2c5d6a06605be13debd3927872dc7d7ee31b199f",
-  "apkSize": 7866409,
-  "certSha256": "59b4ce7c7b5c230472888e229ec6eaf92e1a5ef60e6156b3a70d83458bdff117",
-  "notesAr": "تحديث مهم",
-  "apkUrls": [
-   "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk"
-  ],
-  "notesAdminAr": "تحديث 2.8.65: تشغيل وتحميل أسرع بدون انتظار، وتحديث يعمل حتى لو الخدمة واقعة"
- }
+  "cfg": {
+    "latestCode": 151,
+    "latestName": "2.8.66",
+    "minCode": 151,
+    "apkUrl": "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk",
+    "apkSha256": "3cac8ad5b84d4d5ab9eaa2bcf5fa269636b8e39d33546f8e9dd8bb1854d9bce5",
+    "apkSize": 7866410,
+    "certSha256": "59b4ce7c7b5c230472888e229ec6eaf92e1a5ef60e6156b3a70d83458bdff117",
+    "notesAr": "تحديث مهم",
+    "notesAdminAr": "تحديث 2.8.66: بادج «لسه هتنزل» للحلقات اللي لسه مش منزله، شاشه بدل المشغل الفاضي، شريحه الرئيسيه 4 كروت بآخر إضافة من كل قسم، ترتيب الصفوف بسنة الإنتاج، صور أخف، وإصلاحات استقرار",
+    "apkUrls": [
+      "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk"
+    ]
+  }
 }
