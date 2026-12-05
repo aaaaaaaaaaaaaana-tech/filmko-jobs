@@ -35,7 +35,11 @@ for tid in ids:
             b = None
     if not b:
         # مسلسل: العنوان مالوش k باسمه، بس حلقاته ليها k — بناخد أول حلقة عندها خريطة مرايا
-        e = get(f"{BASE}/cat/e/{tid}.json")
+        # الملف اللي الدورة دي كتبته الأول: القراءة اللايف بتوصل قبل الـdeploy فتفضل 404 وتخلي الحارس يخفي عنوان سليم
+        ep_local = f"{CAT}/e/{tid}.json"
+        e = open(ep_local, "rb").read() if os.path.exists(ep_local) else None
+        if not e:
+            e = get(f"{BASE}/cat/e/{tid}.json")
         if e and e.lstrip()[:1] == b"{":
             try:
                 d = json.loads(e)
@@ -45,7 +49,8 @@ for tid in ids:
                 for kk, vv in ep.items():
                     if isinstance(vv, str) and vv.startswith("flk://"):
                         wid = vv.split("flk://", 1)[1].split("/", 1)[0]
-                        kb = get(f"{BASE}/cat/k/{wid}.json")
+                        kl = f"{CAT}/k/{wid}.json"
+                        kb = open(kl, "rb").read() if os.path.exists(kl) else get(f"{BASE}/cat/k/{wid}.json")
                         if kb and kb.lstrip()[:1] == b"{":
                             b = kb
                             print(f"title {tid} k from episode {wid}")
