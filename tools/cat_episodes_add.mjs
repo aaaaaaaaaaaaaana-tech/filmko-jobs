@@ -1,0 +1,44 @@
+// يبني /cat/e/<titleId>.json من سجلات catadd (نفس الحقول اللي في Firestore، من غير أي قراءة Firestore).
+// التطبيق بيفكها بنفس Seal: مفيش "_c" فبيرجعها زي ما هي.
+import fs from "node:fs";
+import path from "node:path";
+const dir = "catadd";
+const out = "work/cat/e";
+fs.mkdirSync(out, { recursive: true });
+const plain = (v) => {
+  if (!v || typeof v !== "object") return v;
+  if ("stringValue" in v) return v.stringValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("doubleValue" in v) return Number(v.doubleValue);
+  return null;
+};
+const eps = new Map();
+if (fs.existsSync(dir)) {
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.endsWith(".json")) continue;
+    let j;
+    try { j = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch { continue; }
+    const doc = j.doc || "";
+    const m = doc.match(/^titles\/([^/]+)\/episodes\/(.+)$/);
+    if (!m) continue;
+    const tid = m[1];
+    const eid = m[2];
+    if (j.fields?.published && plain(j.fields.published) === false) continue;
+    const row = { id: eid };
+    for (const [k, v] of Object.entries(j.fields || {})) {
+      if (k === "published") continue;
+      const pv = plain(v);
+      if (pv !== null) row[k] = pv;
+    }
+    if (!eps.has(tid)) eps.set(tid, []);
+    eps.get(tid).push(row);
+  }
+}
+let n = 0, total = 0;
+for (const [tid, list] of eps) {
+  list.sort((a, b) => (a.season - b.season) || (a.number - b.number));
+  fs.writeFileSync(path.join(out, tid + ".json"), JSON.stringify({ v: 1, eps: list }));
+  n++; total += list.length;
+}
+console.log("episode files", n, "episodes", total);
