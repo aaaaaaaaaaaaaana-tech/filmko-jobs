@@ -357,7 +357,9 @@ echo "Firestore updated: $TARGET_DOC vkeys/$ID vmirrors/$ID"
 
 # ---- static catalog feed (no Firestore): hand the finished work to catalog_add.yml ----
 catadd_need=0; catadd_ok=0
-if [ "${DRY_RUN:-1}" != 1 ] && [ -n "${KFIN:-}" ] && { [ -n "${DOC_PATH:-}" ] && [ -z "${DOC_PATH_GATED:-}" ] || case "$mask" in *published*) true;; *) false;; esac; }; then
+# فيلم (مفيش DOC_PATH): المفتاح اتعمل خلاص يبقى العمل جاهز — لازم سجل catadd مهما كان الـmask،
+# وإلا بيتحسب moved من غير ما يدخل الفهرس (حصل مع الجواهرجي وقت نافذة Firestore 429)
+if [ "${DRY_RUN:-1}" != 1 ] && [ -n "${KFIN:-}" ] && { [ -z "${DOC_PATH:-}" ] || { [ -n "${DOC_PATH:-}" ] && [ -z "${DOC_PATH_GATED:-}" ]; } || case "$mask" in *published*) true;; *) false;; esac; }; then
   catadd_need=1
   catadd_kind="movie"; printf '%s' "$TARGET_DOC" | grep -q '/episodes/' && catadd_kind="series"
   jq -n --arg id "$ID" --arg doc "$TARGET_DOC" --arg title "$PARENT_TITLE" --argjson fields "$fields" --slurpfile vm mirrors_merged.json --arg k "$KFIN" --argjson ts "$(date +%s)" --arg nm "${NAME:-}" --arg kind "$catadd_kind" \
