@@ -47,6 +47,8 @@ jobs:
       SRC: akwam
       MODE: ${{ inputs.mode || 'auto' }}
       MAX_ITEMS: ${{ inputs.max || '500' }}
+      # Adel 18:10: التنزيل مش هو القيد — كان مقيّد بـ2 في نفس الوقت و16 عمل جاهز مستني.
+      FETCH_CAP: "6"
       FORCE: ${{ inputs.force || '0' }}
       ONLY_URL: ${{ inputs.only_url || '' }}
       EP_LIMIT: ${{ inputs.ep_limit || '' }}
