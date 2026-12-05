@@ -34,17 +34,26 @@ jobs:
           OWN=$(GH_TOKEN="$D" gh api user -q .login 2>/dev/null || true)
           if [ -n "$OWN" ]; then printf '%s/filmko-slices|%s\n' "$OWN" "$D" >> /tmp/fleet.txt
           else echo "account D unavailable (suspended or bad token), skipped"; fi
+          # نفس الدالة بتشتغل للحسابات الثابتة (GH_RD1/GH_RD2) كمان: قبل كده كانت بتتكتب في GH_FLEET
+          # من غير ما ملف الشريحة يتحدّث عندها، فكانت بتشتغل بنسخة قديمة من غير أي تحقق من المصدر.
+          join() { # $1 token, $2 owner
+            local t="$1" OWN="$2" sha args
+            GH_TOKEN="$t" gh api "repos/$OWN/filmko-slices" -q .full_name >/dev/null 2>&1 || GH_TOKEN="$t" gh repo create "$OWN/filmko-slices" --public --description worker >/dev/null || { echo "create failed $OWN"; return 1; }
+            sha="$(GH_TOKEN="$t" gh api "repos/$OWN/filmko-slices/contents/.github/workflows/encode_seg.yml" -q .sha 2>/dev/null || true)"
+            args=(-f message="slice worker" -f content="$b64"); [ -n "$sha" ] && args+=(-f sha="$sha")
+            GH_TOKEN="$t" gh api -X PUT "repos/$OWN/filmko-slices/contents/.github/workflows/encode_seg.yml" "${args[@]}" -q .commit.sha >/dev/null || { echo "push failed $OWN"; return 1; }
+            printf '%s' "$A" | GH_TOKEN="$t" gh secret set HOME_TOKEN -R "$OWN/filmko-slices" || { echo "secret failed $OWN"; return 1; }
+            return 0
+          }
+          join "$C" mostafaahmed-gif && echo "template pushed mostafaahmed-gif" || echo "template push failed mostafaahmed-gif"
+          join "$B" adelelhanafe51-design && echo "template pushed adelelhanafe51-design" || echo "template push failed adelelhanafe51-design"
           ok=0
           mapfile -t TOKS <<< "$X"
           for t in "${TOKS[@]}"; do
             [ -n "$t" ] || continue
             OWN=$(GH_TOKEN="$t" gh api user -q .login 2>/dev/null) || OWN=""
             [ -n "$OWN" ] || { echo "token invalid, skipped"; continue; }
-            GH_TOKEN="$t" gh api "repos/$OWN/filmko-slices" -q .full_name >/dev/null 2>&1 || GH_TOKEN="$t" gh repo create "$OWN/filmko-slices" --public --description worker >/dev/null || { echo "create failed $OWN"; continue; }
-            sha="$(GH_TOKEN="$t" gh api "repos/$OWN/filmko-slices/contents/.github/workflows/encode_seg.yml" -q .sha 2>/dev/null || true)"
-            args=(-f message="slice worker" -f content="$b64"); [ -n "$sha" ] && args+=(-f sha="$sha")
-            GH_TOKEN="$t" gh api -X PUT "repos/$OWN/filmko-slices/contents/.github/workflows/encode_seg.yml" "${args[@]}" -q .commit.sha >/dev/null || { echo "push failed $OWN"; continue; }
-            printf '%s' "$A" | GH_TOKEN="$t" gh secret set HOME_TOKEN -R "$OWN/filmko-slices" || { echo "secret failed $OWN"; continue; }
+            join "$t" "$OWN" || continue
             printf '%s/filmko-slices|%s\n' "$OWN" "$t" >> /tmp/fleet.txt; ok=$((ok+1)); echo "joined $OWN"
           done
           GH_TOKEN="$A" gh secret set GH_FLEET -R "$GITHUB_REPOSITORY" < /tmp/fleet.txt && echo "GH_FLEET set: $(wc -l < /tmp/fleet.txt) accounts ($ok extra)"
