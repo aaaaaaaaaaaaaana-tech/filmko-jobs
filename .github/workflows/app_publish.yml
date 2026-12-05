@@ -64,8 +64,9 @@ jobs:
       - name: upload to the mirror release (the /filmko.apk redirect target)
         run: |
           set -eu
-          gh release view app-latest -R mostafaahmed-gif/filmko-mirror >/dev/null 2>&1 || gh release create app-latest -R mostafaahmed-gif/filmko-mirror -t app-latest -n "Filmko APK (latest)" --prerelease || true
-          gh release upload app-latest /tmp/filmko.apk -R mostafaahmed-gif/filmko-mirror --clobber
+          [ -n "${MT:-}" ] || { echo "MOSTAFA_TOKEN missing"; exit 1; }
+          GH_TOKEN="$MT" gh release view app-latest -R mostafaahmed-gif/filmko-mirror >/dev/null 2>&1 || GH_TOKEN="$MT" gh release create app-latest -R mostafaahmed-gif/filmko-mirror -t app-latest -n "Filmko APK (latest)" --prerelease || true
+          GH_TOKEN="$MT" gh release upload app-latest /tmp/filmko.apk -R mostafaahmed-gif/filmko-mirror --clobber
           echo "uploaded: https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk"
       - name: prove the live link matches what we built
         run: |
