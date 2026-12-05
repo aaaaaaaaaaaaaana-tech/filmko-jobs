@@ -15,11 +15,11 @@ permissions:
   actions: write
 concurrency:
   group: seg-watch
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   w:
     runs-on: ubuntu-latest
-    timeout-minutes: 58
+    timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
       GH_RD1: ${{ secrets.GH_RD1 }}
@@ -108,7 +108,7 @@ jobs:
             case "$c" in 404|204) echo "cancel_perm $rp ok (admin=${ADMIN[${rp,,}]:+yes})" ;; *) echo "cancel_perm $rp MISSING admin token (http $c) - a stuck slice on this account cannot be cancelled" ;; esac
           done
           declare -A TRY LASTD RES
-          idle=0; end=$(( $(date +%s) + 3300 ))
+          idle=0; end=$(( $(date +%s) + 540 ))   # Adel 16:05: الدورة 9 دقايق مش 55 — أي عطل مايستناش ساعة
           while [ "$(date +%s)" -lt "$end" ]; do
             DETS="$(gh release list -L 100 --json tagName,createdAt -q '.[]|select(.tagName|startswith("det-"))|"\(.tagName) \(.createdAt|fromdateiso8601)"' 2>/dev/null | sort -k2 -nr | head -16 || true)"
             # رتّب الأفلام بالأكثر إنجازاً أولاً (أقرب فيلم للاكتمال يتغذى قبل أي فيلم جديد)
@@ -199,7 +199,7 @@ jobs:
                   # لو مفيش نبض خالص للشريحة (مفيش hb-<idx>) نديها 25 دقيقة قبل الإلغاء بدل 7،
                   # عشان غياب النبض ممكن يكون عيب تسجيل مش تعليق حقيقي (مقيس: 46 إلغاء و0 مقطع مكتمل)
                   has_hb="$(printf '%s\n' "$HBL" | awk -v n="hb-$si.txt" '$1==n' | wc -l)"
-                  lim=420; [ "${has_hb:-0}" -eq 0 ] && lim=1500
+                  lim=600; [ "${has_hb:-0}" -eq 0 ] && lim=600   # Adel 16:05: الشريحة اللي من غير نبض تتلغي بعد 10 دقايق مش 25
                   hung="$(printf '%s\n' "$live" | awk -v now="$now" -v hb="$hbt" -v lim="$lim" '$2=="in_progress" { lp=$3; if (hb>lp) lp=hb; if ((now-lp)>lim || (now-$3)>3600) print $4" "$5 }')"
                   [ -n "$hung" ] || continue
                   while read -r rid ri; do [ -n "$rid" ] && cancel_run "${R[$ri]}" "$rid"; done <<< "$hung"
