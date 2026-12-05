@@ -496,7 +496,15 @@ jobs:
               rm -rf work/segs
               for i in "${LIVE[@]}"; do ghx "$i" release delete "$TAGP" -R "${FLEET_R[$i]}" --cleanup-tag -y >/dev/null 2>&1 || true; done
               echo "slices per account: $(for si in "${!SLICE_ACC[@]}"; do echo "${FLEET_R[${LIVE[${SLICE_ACC[$si]}]}]}"; done | sort | uniq -c | tr '\n' ' ')"
-              if [ "$segok" != 1 ]; then echo "segment path failed, falling back to the single-runner path"; for q in $SEGQ; do rm -f "work/$VID-$q.mp4"; done; else echo "segment path ok: $SEGQ"; SEGDONE=1; fi
+              if [ "$segok" != 1 ]; then
+                echo "segment path failed, falling back to the single-runner path"; for q in $SEGQ; do rm -f "work/$VID-$q.mp4"; done
+                # استئناف بدون مصدر: مفيش src.bin أصلًا، فمحاولة الترميز على runner واحد هتفشل بحتة
+                if [ "${RESUMED_PLAN:-0}" = 1 ] && [ ! -s "$SRC" ]; then
+                  echo "resume without source: slice dispatch failed (capacity / rate limit / disabled workflow) - nothing to encode on this runner"
+                  pjstatus fetch failed seg_capacity "الشرائح مش اتوزعت (حد المكن أو ليميت API) — إعادة محاولة في الدورة الجاية"
+                  exit 1
+                fi
+              else echo "segment path ok: $SEGQ"; SEGDONE=1; fi
             fi
           fi
           SMALL=""; for q in $QS; do case "$q" in 144|240|360|480|720) SMALL="$SMALL $q" ;; esac; done
