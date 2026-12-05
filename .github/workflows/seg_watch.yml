@@ -148,7 +148,8 @@ jobs:
             # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
             ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ); CUT12=$(date -u -d '-12 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=()
             for i in "${!R[@]}"; do
-              o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,conclusion,updatedAt,startedAt,createdAt -q '[ (map(select(.status!="completed" and (((.startedAt//.createdAt)//"") > "'"$CUT12"'")))|length), (map(select(.status=="completed" and .conclusion=="failure" and .updatedAt>"'"$CUT"'"))|length), (map(select(.conclusion=="success" and .updatedAt>"'"$CUT"'"))|length) ]|@tsv' 2>/dev/null || true)"
+              # ACTIVE = كل شرائح لسه شغالة فعلاً (in_progress/queued) مش اللي بدأت في آخر 12 دقيقة بس
+              o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,conclusion,updatedAt,startedAt,createdAt -q '[ (map(select(.status!="completed"))|length), (map(select(.status=="completed" and .conclusion=="failure" and .updatedAt>"'"$CUT"'"))|length), (map(select(.conclusion=="success" and .updatedAt>"'"$CUT"'"))|length) ]|@tsv' 2>/dev/null || true)"
               set -- $o; a="${1:-0}"; f="${2:-0}"; k="${3:-0}"; case "$a$f$k" in *[!0-9]*) a=0; f=0; k=0 ;; esac
               ACTIVE=$((ACTIVE+a)); FAILS=$((FAILS+f)); OKS=$((OKS+k))
               LOAD[$i]=$a   # حمل كل حساب مرة واحدة في الدورة (بدل استعلام لكل شريحة = 96×4 طلب كل دورة)
@@ -161,7 +162,9 @@ jobs:
             done
             # السقف = 20 × عدد الحسابات (يكبر لوحده لما نضيف حساب) - أمر عادل 6:05
             FULLCAP=$(( ${#R[@]} * 20 )); [ "$FULLCAP" -lt 20 ] && FULLCAP=20
-            if [ "$FAILS" -ge 2 ] && [ $((FAILS*10)) -gt "$OKS" ]; then SEGCAP=8; else SEGCAP=$FULLCAP; fi
+            # سقف الفشل ما ينزلش تحت 3 شرائح لكل حساب عشان فيلم واحد بـ12 شريحة يشتغل كامل
+            FLOOR=$(( ${#R[@]} * 3 )); [ "$FLOOR" -lt 12 ] && FLOOR=12
+            if [ "$FAILS" -ge 2 ] && [ $((FAILS*10)) -gt "$OKS" ]; then SEGCAP=$FLOOR; else SEGCAP=$FULLCAP; fi
             echo "active slices (all films): $ACTIVE (cap $SEGCAP, last20min ok=$OKS fail=$FAILS)"
             while read -r dtag dts; do
               [ -n "$dtag" ] || continue
