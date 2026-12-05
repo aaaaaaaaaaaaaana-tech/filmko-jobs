@@ -4896,6 +4896,30 @@
 "src": "as"
 },
 {
+"id": "ak8b414a0f9e",
+"name": "كوميدي تانا",
+"year": "2026",
+"type": "series",
+"section": "ar_series",
+"tmdb": 314401,
+"poster": "https://image.tmdb.org/t/p/w500/3usGlNEebVyLW5y6NBdbJqVSQBw.jpg",
+"story": "تدور أحداث المسلسل في قالب حلقات منفصلة متصلة، تسلط الضوء على المتناقضات اليومية والتحولات السريعة التي طرأت على المجتمع الخليجي، مع التركيز على الصراع بين العادات الموروثة  والانفتاح المفاجئ.",
+"page": "https://akwam.ss/series/5384/كوميدي-تانا",
+"src": "as"
+},
+{
+"id": "ak06e1413591",
+"name": "Takka - طكه",
+"year": "2026",
+"type": "series",
+"section": "fo_series",
+"tmdb": 317369,
+"poster": "https://image.tmdb.org/t/p/w500/7LtvedDARntV8xUxzCBaU3gT8k2.jpg",
+"story": "تقدم حلقات المسلسل اسكتشات كوميدية متنوعة ومتنوعة، تتناول بشكل ساخر قضايا اجتماعية، وما يحدث في الواقع والحياة اليومية.",
+"page": "https://akwam.ss/series/5497/طكه",
+"src": "as"
+},
+{
 "id": "aka1a7096aaf",
 "name": "ليل البنفسج",
 "year": "2026",
@@ -5325,30 +5349,6 @@
 "poster": "https://image.tmdb.org/t/p/w500/5t1g6ramHYGQd75jSwugoCvpw5e.jpg",
 "story": "تمتد تفاصيل هذه المقتطفات الكوميدية من هدوء الصحراء إلى صخب المدينة، حيث تسرد أربع حكايات عن الطموح والرغبة... ومَن يستهويهم السعي ورائها.",
 "page": "https://akwam.ss/series/5556/مسلسل-الخلاط",
-"src": "as"
-},
-{
-"id": "ak8b414a0f9e",
-"name": "كوميدي تانا",
-"year": "2026",
-"type": "series",
-"section": "ar_series",
-"tmdb": 314401,
-"poster": "https://image.tmdb.org/t/p/w500/3usGlNEebVyLW5y6NBdbJqVSQBw.jpg",
-"story": "تدور أحداث المسلسل في قالب حلقات منفصلة متصلة، تسلط الضوء على المتناقضات اليومية والتحولات السريعة التي طرأت على المجتمع الخليجي، مع التركيز على الصراع بين العادات الموروثة  والانفتاح المفاجئ.",
-"page": "https://akwam.ss/series/5384/كوميدي-تانا",
-"src": "as"
-},
-{
-"id": "ak06e1413591",
-"name": "Takka - طكه",
-"year": "2026",
-"type": "series",
-"section": "fo_series",
-"tmdb": 317369,
-"poster": "https://image.tmdb.org/t/p/w500/7LtvedDARntV8xUxzCBaU3gT8k2.jpg",
-"story": "تقدم حلقات المسلسل اسكتشات كوميدية متنوعة ومتنوعة، تتناول بشكل ساخر قضايا اجتماعية، وما يحدث في الواقع والحياة اليومية.",
-"page": "https://akwam.ss/series/5497/طكه",
 "src": "as"
 }
 ]
