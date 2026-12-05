@@ -396,7 +396,7 @@ jobs:
                 # A slice is re-dispatched only when it has no run at all, its newest run ended without a
                 # done file, or that run has been running longer than SLOW seconds (a hung runner).
                 # متعلقة = عدّت الأقل بين 3 دقايق و2.5 ضعف طول الشريحة (أسوأ حالة مقبولة: 5-6 دقايق)
-                SLOW=$(( SL * 5 / 2 )); [ "$SLOW" -gt 180 ] && SLOW=180; [ "$SLOW" -lt 90 ] && SLOW=90
+                SLOW=$(( SL * 5 / 2 )); [ "$SLOW" -gt 600 ] && SLOW=600; [ "$SLOW" -lt 300 ] && SLOW=300   # Adel 03:35: الشريحة بتاخد 5-6 دقايق، فسقف 3 دقايق كان بيلغي كل شريحة قبل ما تخلص (مقيس: 21 تشغيلة ملغاة لفيديو واحد)
                 GAP=45; MAXTRY=4
                 w0=$(date +%s)
                 while [ $(( $(date +%s) - w0 )) -lt 3000 ]; do
