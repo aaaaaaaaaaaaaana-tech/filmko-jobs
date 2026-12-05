@@ -79,6 +79,7 @@ jobs:
           GH_TOKEN="$MT" gh release upload app-latest /tmp/filmko.apk -R "$R" --clobber
           echo "uploaded: https://github.com/$R/releases/download/app-latest/filmko.apk"
       - name: upload to HuggingFace (the worker's first /app.apk mirror)
+        if: ${{ inputs.publish != 'false' }}
         continue-on-error: true
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
