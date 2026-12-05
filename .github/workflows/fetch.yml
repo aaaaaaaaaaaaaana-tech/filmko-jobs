@@ -358,20 +358,26 @@ jobs:
               SLICE_ACC=()
               assets_all() { for i in "${LIVE[@]}"; do ghx "$i" release view "$TAGP" -R "${FLEET_R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u; }
               VIRT=()
-              pick_least() { # least-loaded live account (queued+running encode_seg there, plus fetch runs if it is the main repo); sets PICK
-                local a idx n f bl=999999
+              # حمل كل حساب مرة واحدة قبل توزيع الشرائح (بدل استعلام لكل شريحة: 12 شريحة × 4 حسابات = 48 طلب لكل فيلم)
+              LOADF=()
+              for ((a=0; a<NACC; a++)); do
+                idx="${LIVE[$a]}"
+                n="$(ghx "$idx" run list -R "${FLEET_R[$idx]}" -w encode_seg.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac
+                if [ "${FLEET_R[$idx],,}" = "${GITHUB_REPOSITORY,,}" ]; then
+                  f="$(ghx "$idx" run list -R "${FLEET_R[$idx]}" -w fetch.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$f" in ''|*[!0-9]*) f=0 ;; esac
+                  n=$((n+f))
+                fi
+                LOADF[$a]=$n
+              done
+              pick_least() { # least-loaded live account (from the per-run load snapshot); sets PICK
+                local a n bl=999999
                 PICK=0
                 for ((a=0; a<NACC; a++)); do
-                  idx="${LIVE[$a]}"
-                  n="$(ghx "$idx" run list -R "${FLEET_R[$idx]}" -w encode_seg.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac
-                  if [ "${FLEET_R[$idx],,}" = "${GITHUB_REPOSITORY,,}" ]; then
-                    f="$(ghx "$idx" run list -R "${FLEET_R[$idx]}" -w fetch.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$f" in ''|*[!0-9]*) f=0 ;; esac
-                    n=$((n+f))
-                  fi
-                  n=$((n + ${VIRT[$a]:-0}))
+                  n=$(( ${LOADF[$a]:-0} + ${VIRT[$a]:-0} ))
                   if [ "$n" -lt "$bl" ]; then bl=$n; PICK=$a; fi
                 done
                 VIRT[$PICK]=$(( ${VIRT[$PICK]:-0} + 1 ))
+                LOADF[$PICK]=$(( ${LOADF[$PICK]:-0} + 1 ))
               }
               disp_slice() { # $1 = slice index; tries the least-loaded account first, then the others
                 local si="$1" k a pref
