@@ -1,5 +1,9 @@
 name: release cfg push
 run-name: release cfg push
+# Writes the release config (config/app + /cat/app.json) from tools/release_cfg.json.
+# One rule, added after app.json fell back to 149 on its own at 05:51 and left users on a build that dies when
+# Firestore is down: this job may never move the release BACKWARDS. If the file it was triggered with is older than
+# what the live app.json already serves, the live values win.
 on:
   push:
     paths: ['tools/release_cfg.json']
@@ -11,7 +15,35 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: "20" }
-      - name: write config/app (Firestore) from tools/release_cfg.json
+      - name: "effective cfg - monotonic, never lower latestCode or minCode"
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import json, time, urllib.request
+          inc = json.load(open('tools/release_cfg.json'))
+          live = {}
+          try:
+              r = urllib.request.urlopen(urllib.request.Request(
+                  'https://filmko-main.web.app/cat/app.json?x=%d' % time.time(),
+                  headers={'Accept-Encoding': 'identity', 'Cache-Control': 'no-cache'}), timeout=30)
+              live = (json.load(r) or {}).get('cfg') or {}
+          except Exception as e:
+              print('live app.json unreadable:', type(e).__name__)
+          li, ii = int(live.get('latestCode') or 0), int(inc.get('latestCode') or 0)
+          if li > ii:
+              eff = dict(live)
+              eff['minCode'] = max(int(live.get('minCode') or 0), int(inc.get('minCode') or 0))
+              print('REFUSED to go backwards: file says %s, live already serves %s - keeping live' % (ii, li))
+          else:
+              eff = dict(inc)
+              eff['minCode'] = max(int(inc.get('minCode') or 0), int(live.get('minCode') or 0))
+              if li == ii:
+                  print('same release %s: minCode kept at the higher of %s / %s' % (ii, inc.get('minCode'), live.get('minCode')))
+          json.dump(eff, open('/tmp/cfg.json', 'w'), ensure_ascii=False)
+          print('effective: latestCode=%s latestName=%s minCode=%s apkSize=%s sha=%s' % (
+              eff.get('latestCode'), eff.get('latestName'), eff.get('minCode'), eff.get('apkSize'), str(eff.get('apkSha256'))[:12]))
+          PY
+      - name: write config/app (Firestore) from the effective cfg
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
         run: |
@@ -19,19 +51,25 @@ jobs:
           . tools/pjstatus.sh
           _pjs_token || { echo "no token"; exit 1; }
           AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          BODY=$(jq --arg at "$AT" '{fields:{latestCode:{integerValue:(.latestCode|tostring)},latestName:{stringValue:.latestName},minCode:{integerValue:(.minCode|tostring)},apkUrl:{stringValue:.apkUrl},apkSha256:{stringValue:.apkSha256},apkSize:{integerValue:(.apkSize|tostring)},certSha256:{stringValue:.certSha256},notesAr:{stringValue:.notesAr},at:{timestampValue:$at},apkUrls:{arrayValue:{values:(.apkUrls|map({stringValue:.}))}}}}' tools/release_cfg.json)
+          BODY=$(jq --arg at "$AT" '{fields:{latestCode:{integerValue:(.latestCode|tostring)},latestName:{stringValue:.latestName},minCode:{integerValue:(.minCode|tostring)},apkUrl:{stringValue:.apkUrl},apkSha256:{stringValue:.apkSha256},apkSize:{integerValue:(.apkSize|tostring)},certSha256:{stringValue:.certSha256},notesAr:{stringValue:.notesAr},at:{timestampValue:$at},apkUrls:{arrayValue:{values:(.apkUrls|map({stringValue:.}))}}}}' /tmp/cfg.json)
           MASK="updateMask.fieldPaths=latestCode&updateMask.fieldPaths=latestName&updateMask.fieldPaths=minCode&updateMask.fieldPaths=apkUrl&updateMask.fieldPaths=apkSha256&updateMask.fieldPaths=apkSize&updateMask.fieldPaths=certSha256&updateMask.fieldPaths=notesAr&updateMask.fieldPaths=at&updateMask.fieldPaths=apkUrls"
           code=$(curl -sS -o /tmp/o.json -w '%{http_code}' -X PATCH -H "Authorization: Bearer $_PJS_TOK" -H "Content-Type: application/json" "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/config/app?$MASK" -d "$BODY")
           echo "project $PJS_PROJECT -> $code"
           [ "$code" = 200 ] || { head -c 300 /tmp/o.json; exit 1; }
       - name: static app.json for Hosting
-        env:
-          APPCFG_FILE: tools/release_cfg.json
         run: |
           set -eu
           mkdir -p work/cat
-          jq -c '{cfg:.}' tools/release_cfg.json > work/cat/app.json
+          jq -c '{cfg:.}' /tmp/cfg.json > work/cat/app.json
+          jq -c '.cfg|{latestCode,latestName,minCode}' work/cat/app.json
       - name: deploy to Firebase Hosting (/cat/app.json)
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
         run: python3 tools/catalog_deploy.py
+      - name: prove the live app.json serves the effective release
+        run: |
+          set -eu
+          want=$(jq -r '.latestCode' /tmp/cfg.json)
+          got=$(curl -s "https://filmko-main.web.app/cat/app.json?x=$(date +%s)" | jq -r '.cfg.latestCode')
+          echo "live latestCode=$got (wanted $want)"
+          [ "$got" = "$want" ] || { echo "app.json still serves $got"; exit 1; }

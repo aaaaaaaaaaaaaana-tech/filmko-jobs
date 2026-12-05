@@ -1,13 +1,13 @@
 {
-  "latestCode": 149,
-  "latestName": "2.8.64",
-  "minCode": 149,
-  "apkUrl": "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk",
-  "apkSha256": "f00f546740a00d343c513d3191024c39cfbe9f7ac5a3a1dde4aa93dcb310c211",
-  "apkSize": 7866418,
-  "certSha256": "59b4ce7c7b5c230472888e229ec6eaf92e1a5ef60e6156b3a70d83458bdff117",
-  "notesAr": "تحديث مهم",
-  "apkUrls": [
-    "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk"
-  ]
+ "latestCode": 150,
+ "latestName": "2.8.65",
+ "minCode": 150,
+ "apkUrl": "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk",
+ "apkSha256": "e71ebf8daa6de4548cc5da6c2c5d6a06605be13debd3927872dc7d7ee31b199f",
+ "apkSize": 7866409,
+ "certSha256": "59b4ce7c7b5c230472888e229ec6eaf92e1a5ef60e6156b3a70d83458bdff117",
+ "notesAr": "تحديث 2.8.65: تشغيل وتحميل أسرع بدون انتظار، وتحديث يعمل حتى لو الخدمة واقعة",
+ "apkUrls": [
+  "https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk"
+ ]
 }
