@@ -57,11 +57,33 @@ jobs:
           mkdir -p work; SRC=work/src.bin
           HR="${HOME_REPO:-$GITHUB_REPOSITORY}"
           got=0; SEEK=1
+          NEED=0
+          if [ "${PIECE:-}" = 1 ]; then NEED="${LEN:-0}"; elif [ "${LEN:-0}" -gt 0 ]; then NEED=$(( ${START:-0} + ${LEN:-0} )); fi
+          # تحقق من إن المصدر كامل قبل أي ترميز: ملف مقطوع = ffmpeg "Invalid data found" وساعة مكن ضايعة.
+          # (1) الحجم لازم يطابق Content-Length لو معروف، (2) ffprobe لازم يقرأ مدة تغطي نافذة الشريحة.
+          exp_cl() { local u="$1" cl; cl="$(curl -sIL --max-time 20 --connect-timeout 8 -A "filmko-fetch/1.0" ${REFERER:+-e "$REFERER"} "$u" 2>/dev/null | tr -d '\r' | awk 'BEGIN{IGNORECASE=1}/^content-length:/{v=$2}END{print v}')"; case "$cl" in ''|*[!0-9]*) echo 0 ;; *) echo "$cl" ;; esac; }
+          verify_src() { # $1 = url (optional), $2 = expected duration seconds (0 = skip)
+            local u="${1:-}" need="${2:-0}" sz cl d
+            sz="$(stat -c %s "$SRC" 2>/dev/null || echo 0)"
+            case "$sz" in ''|*[!0-9]*) sz=0 ;; esac
+            [ "$sz" -ge 1048576 ] || { echo "verify: file too small ($sz bytes)"; return 1; }
+            if [ -n "$u" ]; then
+              cl="$(exp_cl "$u")"
+              case "$cl" in ''|*[!0-9]*) cl=0 ;; esac
+              if [ "$cl" -gt 1048576 ] && [ "$sz" -lt $(( cl * 98 / 100 )) ]; then echo "verify: truncated - got $sz of $cl bytes"; return 1; fi
+            fi
+            d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" 2>/dev/null | head -n1 | tr -d '\r')"
+            case "$d" in ''|*[!0-9.]*) echo "verify: not a readable video"; return 1 ;; esac
+            if [ "${need:-0}" -gt 0 ]; then awk -v d="$d" -v n="$need" 'BEGIN{ exit (d+2 >= n) ? 0 : 1 }' || { echo "verify: duration $d < needed $need"; return 1; }; fi
+            echo "verify: ok size=$sz dur=$d"
+            return 0
+          }
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq ffmpeg aria2 >/dev/null
           if [ "${PIECE:-}" = 1 ]; then
             if gh release download "part-$VID" -R "$HR" -p "src-$IDX.mkv" -D work --clobber && [ -s "work/src-$IDX.mkv" ]; then
               mv "work/src-$IDX.mkv" "$SRC"; got=1; SEEK=0; echo "T_SEG_PIECE $(date -u +%H:%M:%S) bytes=$(stat -c %s "$SRC")"
+              if ! verify_src "" "$NEED"; then echo "piece failed verification, falling back to the origin"; rm -f "$SRC"; got=0; SEEK=1; fi
             else echo "piece download failed, falling back to the origin"; rm -f "work/src-$IDX.mkv"; fi
           fi
           if [ "$got" != 1 ] && [ -n "${HOME_REPO:-}" ]; then echo "remote slice has no piece and no link access: failing so fetch re-plans"; exit 1; fi
@@ -74,7 +96,10 @@ jobs:
             while IFS= read -r u; do
               [ -n "$u" ] || continue
               rm -f "$SRC"
-              if aria2c -x16 -s16 -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K --file-allocation=none --summary-interval=60 --check-certificate=true ${REFERER:+--referer="$REFERER"} -d work -o src.bin "$u" && [ -s "$SRC" ]; then got=1; break; fi
+              if aria2c -x16 -s16 -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K --file-allocation=none --summary-interval=60 --check-certificate=true ${REFERER:+--referer="$REFERER"} -d work -o src.bin "$u" && [ -s "$SRC" ]; then
+                if verify_src "$u" "$NEED"; then got=1; break; fi
+                echo "source failed verification, trying next"; rm -f "$SRC"; continue
+              fi
             done < <(printf '%s\n' "$URL"; printf '%s\n' "${SOURCES:-}")
           fi
           [ "$got" = 1 ] || { echo "download failed"; exit 1; }

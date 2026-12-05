@@ -141,6 +141,23 @@ jobs:
             sudo apt-get install -y -qq ffmpeg aria2 >/dev/null
           fi
           SRC="work/src.bin"
+          # تحقق من إن المصدر كامل قبل أي ترميز أو توزيع شرائح: ملف مقطوع = ffmpeg "Invalid data" وساعة مكن ضايعة.
+          # (1) الحجم لازم يطابق Content-Length لو معروف، (2) ffprobe لازم يقرأ مدة.
+          exp_cl() { local u="$1" cl; cl="$(curl -sIL --max-time 20 --connect-timeout 8 -A "filmko-fetch/1.0" ${REFERER:+-e "$REFERER"} "$u" 2>/dev/null | tr -d '\r' | awk 'BEGIN{IGNORECASE=1}/^content-length:/{v=$2}END{print v}')"; case "$cl" in ''|*[!0-9]*) echo 0 ;; *) echo "$cl" ;; esac; }
+          verify_src() { # $1 = url (optional), $2 = expected duration seconds (0 = skip)
+            local u="${1:-}" need="${2:-0}" sz cl d
+            sz="$(stat -c %s "$SRC" 2>/dev/null || echo 0)"; case "$sz" in ''|*[!0-9]*) sz=0 ;; esac
+            [ "$sz" -ge 1048576 ] || { echo "verify: file too small ($sz bytes)"; return 1; }
+            if [ -n "$u" ]; then
+              cl="$(exp_cl "$u")"; case "$cl" in ''|*[!0-9]*) cl=0 ;; esac
+              if [ "$cl" -gt 1048576 ] && [ "$sz" -lt $(( cl * 98 / 100 )) ]; then echo "verify: truncated - got $sz of $cl bytes"; return 1; fi
+            fi
+            d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" 2>/dev/null | head -n1 | tr -d '\r')"
+            case "$d" in ''|*[!0-9.]*) echo "verify: not a readable video"; return 1 ;; esac
+            if [ "${need:-0}" -gt 0 ]; then awk -v d="$d" -v n="$need" 'BEGIN{ exit (d+2 >= n) ? 0 : 1 }' || { echo "verify: duration $d < needed $need"; return 1; }; fi
+            echo "verify: ok size=$sz dur=$d"
+            return 0
+          }
           vh() { ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$1" 2>/dev/null | head -n1 | tr -d '\r' || true; }
 
           # 2) رابط مباشر لملف: aria2 بعدة اتصالات + استكمال + إعادة محاولة، ومراقبة السرعة.
@@ -176,7 +193,7 @@ jobs:
               [ -n "$u" ] || continue
               echo "trying source: $(printf '%s' "$u" | cut -c1-80)"
               rm -f "$SRC"
-              if dl_aria "$u" && [ -n "$(vh "$SRC")" ]; then ok=1; break; fi
+              if dl_aria "$u" && verify_src "$u" 0 && [ -n "$(vh "$SRC")" ]; then ok=1; break; fi
               echo "source dead/too slow/not a video, trying next"
             done < <(printf '%s\n' "$URL"; printf '%s\n' "${SOURCES:-}")
             [ "$ok" = 1 ] && return 0
