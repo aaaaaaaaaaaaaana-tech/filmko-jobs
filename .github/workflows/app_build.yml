@@ -7,6 +7,10 @@ on:
         description: branch to build
         required: false
         default: wip-app-parts
+      preempt:
+        description: "cancel queued slice jobs to free a runner (false = never touch the publishing queue)"
+        required: false
+        default: "true"
 permissions:
   contents: read
 jobs:
@@ -24,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: preempt the slice queue (a release build outranks slice jobs)
+        if: ${{ inputs.preempt != 'false' }}
         env:
           GH_FLEET: ${{ secrets.GH_FLEET }}
         run: |
