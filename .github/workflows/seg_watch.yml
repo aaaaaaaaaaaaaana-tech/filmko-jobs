@@ -152,9 +152,11 @@ jobs:
               REM[$i]=$rem
             done
             # السقف = 20 × عدد الحسابات (يكبر لوحده لما نضيف حساب) - أمر عادل 6:05
-            FULLCAP=$(( ${#R[@]} * 20 )); [ "$FULLCAP" -lt 20 ] && FULLCAP=20
+            OWNERS=$(printf '%s\n' "${R[@]}" | cut -d/ -f1 | sort -u | wc -l)
+            # Adel 17:46: 20 تشغيل متزامن لكل حساب، والمقاعد بتتحسب بالحسابات (4) مش بالمستودعات
+            FULLCAP=$(( OWNERS * 20 )); [ "$FULLCAP" -lt 20 ] && FULLCAP=20
             # سقف الفشل ما ينزلش تحت 3 شرائح لكل حساب عشان فيلم واحد بـ12 شريحة يشتغل كامل
-            FLOOR=$(( ${#R[@]} * 3 )); [ "$FLOOR" -lt 12 ] && FLOOR=12
+            FLOOR=$(( OWNERS * 3 )); [ "$FLOOR" -lt 12 ] && FLOOR=12
             if [ "$FAILS" -ge 2 ] && [ $((FAILS*10)) -gt "$OKS" ]; then SEGCAP=$FLOOR; else SEGCAP=$FULLCAP; fi
             echo "active slices (all films): $ACTIVE (cap $SEGCAP, last20min ok=$OKS fail=$FAILS)"
             # Adel 17:04: فيلمين بالتوازي كحد أقصى، كل واحد كل شرائحه، والسقف 3 شرائح لكل حساب — الباقي يستنى
@@ -164,7 +166,7 @@ jobs:
               [ -n "${_t:-}" ] || continue
               _v="${_t#det-}"
               case "$FOCUSES" in *" $_v "*) continue ;; esac
-              [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 2 ] && break
+              [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 6 ] && break
               FOCUSES+="$_v "
             done <<< "$DETS"
             echo "focus films:${FOCUSES} live: $(awk -F: '{s[$2]+=$1} END{for(f in s) printf "%s=%d ",f,s[f]}' /tmp/livefilms 2>/dev/null)"
@@ -244,8 +246,12 @@ jobs:
                   [ $(( now - dts )) -lt 90 ] && continue
                   [ $(( now - ${LASTD[$vid-$si]:-0} )) -lt 90 ] && continue
                 fi
-                _cap="$SEGCAP"; case "$FOCUSES" in *" $vid "*) _cap=$(( nseg * 2 + 8 )) ;; esac
-                if [ "$ACTIVE" -ge "$_cap" ]; then continue; fi
+                # Adel 17:46: الفيلم ياخد شرائحه كلها مرة واحدة — لو المقاعد مش كافية لشرائحه الباقية، مايبدأش خالص
+                _miss=$(( nseg - nd ))
+                if [ $(( ACTIVE + _miss )) -gt "$SEGCAP" ]; then
+                  echo "$TAG: needs $_miss more slice(s), only $(( SEGCAP - ACTIVE )) seat(s) free of $SEGCAP - waiting for a whole film slot"
+                  continue
+                fi
                 # least-loaded account
                 # Adel 16:20: مفيش شرائح على المستودع الرئيسي طالما فيه حساب أسطول متاح،
                 # والحساب اللي فشل عليه آخر run للشريحة (download failed) مايتعادش عليها الأول
@@ -254,7 +260,7 @@ jobs:
                   best=-1; bl=999999
                   for i in "${!R[@]}"; do
                     [ "${REM[$i]:-0}" -lt 150 ] && continue
-                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 3 ] && continue   # Adel 17:04: 3 شرائح لكل حساب كحد أقصى (بكل مستودعاته)
+                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 20 ] && continue   # Adel 17:46: 20 لكل حساب (بكل مستودعاته)
                     [ "$i" = 0 ] && [ "${#R[@]}" -ge 2 ] && continue
                     case "$badacc" in *" $i "*) continue ;; esac
                     n="${LOAD[$i]:-0}"
@@ -267,7 +273,7 @@ jobs:
                   for i in "${!R[@]}"; do
                     [ "${REM[$i]:-0}" -lt 150 ] && continue
                     [ "$i" = 0 ] && [ "${#R[@]}" -ge 2 ] && continue
-                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 3 ] && continue
+                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 20 ] && continue
                     n="${LOAD[$i]:-0}"; [ "$n" -lt "$bl" ] && { bl=$n; best=$i; }
                   done
                 fi

@@ -422,7 +422,7 @@ jobs:
               _lf=""
               for a_ in "${LIVE[@]}"; do _lf+="$(ghx "$a_" run list -R "${FLEET_R[$a_]}" -w encode_seg.yml -L 100 --json status,displayTitle -q '.[]|select(.status!="completed")|(.displayTitle//"")|sub("^encode-seg ";"")|sub(" [0-9]+$";"")|sub("^v-";"")' 2>/dev/null || true)"$'\n'; done
               LIVEF="$(printf '%s\n' "$_lf" | awk -v v="$VID" 'NF && $0!=v && !seen[$0]++ {n++} END{print n+0}')"
-              DEFER=0; [ "$LIVEF" -ge 2 ] && DEFER=1
+              DEFER=0; [ "$LIVEF" -ge 6 ] && DEFER=1   # Adel 17:46: نملأ 80 مقعد = 6 أفلام × شرائحها كاملة
               echo "films with live slices: $LIVEF (this film excluded), defer=$DEFER"
               SLICE_ACC=()
               assets_all() { for i in "${LIVE[@]}"; do ghx "$i" release view "$TAGP" -R "${FLEET_R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u; }
@@ -443,13 +443,13 @@ jobs:
                 PICK=-1
                 for ((a=0; a<NACC; a++)); do
                   n=$(( ${LOADF[$a]:-0} + ${VIRT[$a]:-0} ))
-                  [ "$n" -ge 3 ] && continue   # Adel 17:04: 3 شرائح لكل حساب كحد أقصى
+                  [ "$n" -ge 20 ] && continue   # Adel 17:46: 20 تشغيل متزامن لكل حساب
                   if [ "$n" -lt "$bl" ]; then bl=$n; PICK=$a; fi
                 done
                 VIRT[$PICK]=$(( ${VIRT[$PICK]:-0} + 1 ))
                 LOADF[$PICK]=$(( ${LOADF[$PICK]:-0} + 1 ))
               }
-              all_at_cap() { local a; for ((a=0; a<NACC; a++)); do [ $(( ${LOADF[$a]:-0} + ${VIRT[$a]:-0} )) -ge 3 ] || return 1; done; return 0; }
+              all_at_cap() { local a; for ((a=0; a<NACC; a++)); do [ $(( ${LOADF[$a]:-0} + ${VIRT[$a]:-0} )) -ge 20 ] || return 1; done; return 0; }
               disp_slice() { # $1 = slice index; tries the least-loaded account first, then the others
                 local si="$1" k a pref
                 if [ -n "${2:-}" ]; then pref="$2"; else pick_least; pref="$PICK"; fi
@@ -481,8 +481,8 @@ jobs:
                 if [ "${DETACH:-0}" = 1 ]; then for a_ in "${LIVE[@]}"; do n_="$(ghx "$a_" run list -R "${FLEET_R[$a_]}" -w encode_seg.yml -L 100 --json status -q '[.[]|select(.status=="in_progress")]|length' 2>/dev/null || echo 0)"; case "$n_" in ''|*[!0-9]*) n_=0 ;; esac; ACT=$((ACT+n_)); done; fi
                 for ((si=0; si<NSEG; si++)); do
                   if printf '%s\n' "$HAVE0" | grep -qx "done-$si.txt"; then echo "  slice $si already finished, not re-dispatched"; disp=$((disp+1)); seg_dt[$si]=$(date +%s)
-                  elif [ "$DEFER" = 1 ]; then echo "  slice $si left for seg_watch (2 films already in flight)"; disp=$((disp+1)); seg_dt[$si]=0
-                  elif all_at_cap; then echo "  slice $si left for seg_watch (3 per-account cap reached)"; disp=$((disp+1)); seg_dt[$si]=0
+                  elif [ "$DEFER" = 1 ]; then echo "  slice $si left for seg_watch (6 films already in flight)"; disp=$((disp+1)); seg_dt[$si]=0
+                  elif all_at_cap; then echo "  slice $si left for seg_watch (20 per-account cap reached)"; disp=$((disp+1)); seg_dt[$si]=0
                   elif [ "${DETACH:-0}" = 1 ] && [ "$ACT" -ge "$SEGCAP" ]; then echo "  slice $si left for seg_watch (slice cap $SEGCAP, $ACT active)"; disp=$((disp+1)); seg_dt[$si]=0
                   elif disp_slice "$si"; then disp=$((disp+1)); seg_dt[$si]=$(date +%s); ACT=$((ACT+1))
                   else echo "slice $si dispatch failed everywhere"; fi
