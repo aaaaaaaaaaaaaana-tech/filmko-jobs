@@ -34,6 +34,9 @@ on:
       doc_path:
         description: "Firestore doc to patch (series episode, e.g. titles/<titleId>/episodes/s01e003)"
         required: false
+      resume:
+        description: "1 = كل الشرائح خلصت: ادمج وانشر من الشرائح المحفوظة بدون تنزيل المصدر (مش محتاج لينك)"
+        required: false
 permissions:
   contents: write
   actions: write
@@ -58,6 +61,7 @@ jobs:
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
       SOURCES: ${{ inputs.sources }}
       REFERER: ${{ inputs.referer }}
+      RESUME: ${{ inputs.resume }}
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       GH_FLEET: ${{ secrets.GH_FLEET }}
       MIRROR_REPOS: ${{ secrets.MIRROR_REPOS }}
@@ -100,7 +104,7 @@ jobs:
           fi
           # حلقة مسلسل: مستند الحلقة جاي من الحارس/المهمة، والنشر بيكتب عليه هو مش على مستند العمل
           if [ -z "${DOC_PATH:-}" ] && [ -n "${DOC_PATH_IN:-}" ]; then DOC_PATH="$DOC_PATH_IN"; export DOC_PATH; fi
-          [ -n "$URL" ] || { pjstatus fetch failed link_dead "مفيش لينك"; echo "no url"; exit 1; }
+          [ -n "$URL" ] || [ "${RESUME:-0}" = 1 ] || { pjstatus fetch failed link_dead "مفيش لينك"; echo "no url"; exit 1; }
           printf '%s\n' "$URL" | _mask
           # manual link upload (ids not made by a guard): stop if the work is already published, and say so in the Log tab
           if [ -z "${DOC_PATH:-}" ] && ! printf '%s' "$VID" | grep -q '^ak'; then
@@ -118,6 +122,18 @@ jobs:
           pjstatus fetch running
           TAG="v-$VID"
           if gh release view "$TAG" >/dev/null 2>&1; then echo "already published"; gh release delete "det-$VID" --cleanup-tag -y >/dev/null 2>&1 || true; exit 0; fi
+          # استئناف بدون مصدر (Adel 5:00): كل الشرائح خلصت ومفيش لينك صالح → ندمج الشرائح المحفوظة وننشر، من غير تنزيل المصدر
+          RESUMED_PLAN=0; SRC_DUR=0; H=0; W=0; QS=""
+          if [ "${RESUME:-0}" = 1 ]; then
+            if gh release download "det-$VID" -p det.json -O /tmp/detp.json --clobber >/dev/null 2>&1 && [ -s /tmp/detp.json ]; then
+              RESUMED_PLAN=1
+              SRC_DUR=$(( $(jq -r '.sl // 0' /tmp/detp.json) * $(jq -r '.nseg // 0' /tmp/detp.json) ))
+              QS="$(jq -r '.segq // ""' /tmp/detp.json)"
+              echo "resume without source: slices=$(jq -r .nseg /tmp/detp.json) len=$(jq -r .sl /tmp/detp.json) q=$QS dur~${SRC_DUR}s"
+            else
+              echo "resume=1 but no det-$VID plan — falling back to the normal download path"
+            fi
+          fi
           mkdir -p work
           # install only what the runner image does not already have (apt update + install costs ~18 s per run)
           if ! { command -v ffmpeg && command -v ffprobe && command -v aria2c; } >/dev/null 2>&1; then
@@ -196,6 +212,9 @@ jobs:
             mv work/page.* "$SRC"
           }
 
+          if [ "$RESUMED_PLAN" = 1 ]; then
+            echo "T_RESUME_PLAN $(date -u +%H:%M:%S) no source download needed"
+          else
           case "$URL" in
             magnet:*|*.torrent|*.torrent\?*)
               pjstatus fetch failed torrent_dead "روابط التورنت متقفلة — استخدم رابط مباشر"; echo "torrent links are disabled"; exit 1 ;;
@@ -217,6 +236,7 @@ jobs:
           case "$W" in ''|*[!0-9]*) W=0 ;; esac
           echo "source size: ${W}x${H}"
           echo "T_DOWNLOAD_DONE $(date -u +%H:%M:%S) bytes=$(stat -c %s "$SRC")"
+          fi   # نهاية مسار التنزيل (اتخطى في حالة الاستئناف بدون مصدر)
           pjstatus fetch running convert "التحميل خلص، جاري تحويل الجودات"
           # الجودة بتتحسب بالعرض أو الارتفاع (أيهما يحقق المستوى): الأفلام السينمائية عرضها 1920 وارتفاعها أقل من 1080
           # فكانت بتطلع 360 و720 بس. الجودات: 360 / 480 / 720 / 1080 (no 1440 or 4K, by design)
@@ -240,7 +260,7 @@ jobs:
           # ---- مسار سريع (بيتجرّب الأول، وأي فشل بيرجع للمسار القديم تحت لنفس الجودة) ----
           # (أ) 1080: لو المصدر H.264 8-بت متوافق وبمعدل بت معقول، بنعمل remux بدون إعادة ترميز (الصوت AAC زي الأول)
           # (ب) الجودات الصغيرة (144-480): فك ترميز واحد وكذا خرج في مرة واحدة بدل ما كل جودة تفك المصدر لوحدها
-          SRC_DUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" | head -n1 | cut -d. -f1)"; SRC_DUR="${SRC_DUR:-0}"
+          if [ "$RESUMED_PLAN" != 1 ]; then SRC_DUR="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" | head -n1 | cut -d. -f1)"; fi; SRC_DUR="${SRC_DUR:-0}"
           fast_ok() { # $1 = ملف ناتج: مدته قريبة من المصدر (فرق <= 2%)
             local d; d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" 2>/dev/null | head -n1 | cut -d. -f1)"; d="${d:-0}"
             [ "$SRC_DUR" -gt 0 ] && [ "$d" -gt 0 ] && [ $(( (d - SRC_DUR) * (d - SRC_DUR) * 2500 )) -le $(( SRC_DUR * SRC_DUR )) ]
