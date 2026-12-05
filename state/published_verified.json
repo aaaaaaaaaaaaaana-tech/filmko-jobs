@@ -1,24 +1,25 @@
 {
- "verified_at": "2026-12-05T17:52:15.313Z",
+ "verified_at": "2026-12-05T18:56:16.504Z",
  "rule": "published = id present in live /cat/index.json OR in Firestore titles. moved.txt is a claim only.",
  "sources": {
   "moved": "ok",
-  "static": "ok:44",
+  "static": "ok:45",
   "firestore": "error:fs list titles: 429"
  },
  "counts": {
-  "moved_lines": 90,
-  "static_titles": 44,
+  "moved_lines": 91,
+  "static_titles": 45,
   "firestore_titles": 0,
-  "verified": 44,
-  "claimed_but_not_verified": 59,
+  "verified": 45,
+  "claimed_but_not_verified": 60,
   "verified_missing_from_static": 0,
-  "verified_not_in_moved": 13
+  "verified_not_in_moved": 14
  },
  "verified": [
   "ak0d118d2b9e",
   "ak14509016cb",
   "ak14a2cd960d",
+  "ak22f761fa6f",
   "ak38494d7a47",
   "ak41f06044a1",
   "ak4e87ef2121",
@@ -65,6 +66,7 @@
   "ak14a2cd960ds01e001",
   "ak20c6ad30fds01e001",
   "ak20c6ad30fds01e003",
+  "ak22f761fa6fs01e001",
   "ak4e87ef2121s01e001",
   "ak4e87ef2121s01e002",
   "ak4e87ef2121s01e003",
@@ -125,6 +127,7 @@
  "verified_missing_from_static": [],
  "verified_not_in_moved": [
   "ak14a2cd960d",
+  "ak22f761fa6f",
   "ak4e87ef2121",
   "ak52fe3f801d",
   "ak534441cd65",
@@ -176,6 +179,20 @@
   },
   {
    "id": "ak20c6ad30fds01e003",
+   "moved": true,
+   "in_static": false,
+   "in_firestore": false,
+   "verified": false
+  },
+  {
+   "id": "ak22f761fa6f",
+   "moved": false,
+   "in_static": true,
+   "in_firestore": false,
+   "verified": true
+  },
+  {
+   "id": "ak22f761fa6fs01e001",
    "moved": true,
    "in_static": false,
    "in_firestore": false,
