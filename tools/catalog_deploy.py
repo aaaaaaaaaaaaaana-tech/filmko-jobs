@@ -12,6 +12,11 @@ for _ in range(30):
     if op.get("done"): break
     time.sleep(3); op=api("GET",op["name"])
 nv=op["response"]["name"]
+cfg=v.get("config") or {}
+hd=[h for h in (cfg.get("headers") or []) if h.get("glob")!="/cat/app.json"]
+hd.append({"glob":"/cat/app.json","headers":{"Cache-Control":"public, max-age=60, must-revalidate"}})
+cfg["headers"]=hd
+api("PATCH",f"{nv}?updateMask=config",{"config":cfg})
 pf=api("POST",nv+":populateFiles",{"files":files}); url=pf.get("uploadUrl")
 for h in pf.get("uploadRequiredHashes") or []:
     rq=urllib.request.Request(f"{url}/{h}",data=blobs[h],method="POST",headers={"Authorization":"Bearer "+tok,"Content-Type":"application/octet-stream"}); urllib.request.urlopen(rq,timeout=120)
