@@ -51,6 +51,8 @@ jobs:
           node tools/cat_index_from_moved.mjs moved/moved.txt
       - name: write /cat/k and /cat/m for every published title (static fallback, no Firestore)
         run: python3 tools/cat_km.py
+      - name: hide any indexed title that has no key (no k = broken playback for the user)
+        run: python3 tools/cat_guard_k.py
       - name: write /cat/app.json from config/app (every deploy carries the live release values)
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
