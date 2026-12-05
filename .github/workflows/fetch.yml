@@ -147,7 +147,9 @@ jobs:
           #    نلف على كل المصادر (الرابط الأساسي + المرايا): مصدر بطيء أو ميت نسيبه ونكمل على اللي بعده.
           dl_aria() { # $1 = url
             local u="$1" chk
-            for chk in true; do
+            # مضيفات كتير (downet.net) شهادتها منتهية أو سلسلتها ناقصة: aria2 بيفشل فورًا 0B/s.
+            # فبنعيد بلا تحقّق شهادة بدل ما الفيلم يتقفل — نفس اللي curl بيعمله تحت بـ -k.
+            for chk in true false; do
               aria2c -x16 -s16 -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 \
                 --lowest-speed-limit=100K --file-allocation=none --summary-interval=60 \
                 --check-certificate=$chk ${REFERER:+--referer="$REFERER"} \
@@ -185,14 +187,14 @@ jobs:
               [ -n "$u" ] || continue
               echo "curl source: $(printf '%s' "$u" | cut -c1-80)"
               rm -f "$SRC"
-              curl -sSL --max-time 3000 --retry 2 -A "filmko-fetch/1.0" ${REFERER:+-e "$REFERER"} -o "$SRC" "$u" || true
+              curl -sSL --max-time 1500 --connect-timeout 20 --speed-limit 102400 --speed-time 90 --retry 2 -A "filmko-fetch/1.0" ${REFERER:+-e "$REFERER"} -o "$SRC" "$u" || true
               if [ ! -s "$SRC" ] || [ -z "$(vh "$SRC")" ]; then
                 # سيرفرات بتبعت سلسلة شهادات ناقصة (زي dl365s: النطاق شغال بس الـ intermediate مش مبعوت)،
                 # فـ curl بيرفضه. إحنا بننزّل ملف من مصدر اختاره صاحبه، فبنعيد المحاولة بـ -k
                 # بدل ما الفيلم يترفض. لو السيرفر رفض أو الملف مش فيديو، اللي بعده بيمسك.
                 echo "retry without cert verify (incomplete chain on the source host)"
                 rm -f "$SRC"
-                curl -sSLk --max-time 3000 --retry 2 -A "filmko-fetch/1.0" ${REFERER:+-e "$REFERER"} -o "$SRC" "$u" || true
+                curl -sSLk --max-time 1500 --connect-timeout 20 --speed-limit 102400 --speed-time 90 --retry 2 -A "filmko-fetch/1.0" ${REFERER:+-e "$REFERER"} -o "$SRC" "$u" || true
               fi
               if [ -s "$SRC" ] && [ -n "$(vh "$SRC")" ]; then ok=1; break; fi
               echo "curl source not a video, trying next"
