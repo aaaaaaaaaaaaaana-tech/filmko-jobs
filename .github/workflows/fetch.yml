@@ -404,7 +404,7 @@ jobs:
               segok=0
               seg_dispatch() { VIRT=(); disp_slice "$1"; }
               if [ "${DETACH:-0}" = 1 ] && [ "$SKIP_DISP" != 1 ] && [ "$disp" -eq "$NSEG" ] && [ -n "${SEAL_KEY:-}" ]; then
-                PENC="$(jq -nc --arg u "${IN_URL:-}" --arg s "${SOURCES:-}" --arg r "${REFERER:-}" '{u:$u,s:$s,r:$r}' | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SEAL_KEY -base64 -A)"
+                PENC="$(jq -nc --arg u "${URL:-}" --arg s "${SOURCES:-}" --arg r "${REFERER:-}" '{u:$u,s:$s,r:$r}' | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:SEAL_KEY -base64 -A)"   # URL المحلول مش IN_URL
                 jq -n --arg p "$PENC" --arg id "$VID" --arg job "${JOB_ID:-}" --arg item "${ITEM_ID:-}" --arg doc "${DOC_PATH_IN:-}" --arg prio "${PRIO:-}" --arg segq "$SEGQ" --argjson nseg "$NSEG" --argjson sl "$SL" --argjson sbr "$SBR" --argjson nacc "$NACC" '{nacc:$nacc,p:$p,id:$id,job_id:$job,item_id:$item,doc_path:$doc,prio:$prio,segq:$segq,nseg:$nseg,sl:$sl,sbr:$sbr}' > /tmp/det.json
                 gh release delete "det-$VID" --cleanup-tag -y >/dev/null 2>&1 || true
                 if gh release create "det-$VID" -t "det-$VID" -n "temporary: detached fetch (auto-deleted)" >/dev/null 2>&1 && gh release upload "det-$VID" /tmp/det.json --clobber >/dev/null 2>&1; then
