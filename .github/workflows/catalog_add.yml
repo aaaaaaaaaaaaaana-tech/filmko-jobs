@@ -35,6 +35,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: cat-build, path: work/cat, if-no-files-found: ignore }
+      - name: write /cat/app.json from config/app (every deploy carries the live release values)
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: python3 tools/cat_appjson_fs.py
       - name: deploy to Firebase Hosting (/cat/ only, no Firestore)
         if: ${{ inputs.selftest != 'true' && inputs.deploy != 'false' }}
         run: python3 tools/catalog_deploy.py
