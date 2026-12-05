@@ -85,7 +85,11 @@ jobs:
               [ -n "${ar:-}" ] && [ -n "${at:-}" ] || continue
               echo "::add-mask::$at"
               ADMIN["${ar,,}"]="$at"
+              # الأسطول لازم يبان هنا كمان: gh_fleet بيرجع صفر صفوف لما الفايرستور 429،
+              # فكانت شرائح الحسابات التانية مش داخلة الرقابة أصلًا (ومش قابلة للإلغاء)
+              if ! printf '%s\n' "${R[@]}" | grep -qixF "$ar"; then R+=("$ar"); T+=("$at"); fi
             done <<< "$GH_FLEET_ADMIN"
+            echo "accounts: ${#R[@]} (admin rows included)"
           fi
           cancel_run() { # repo run_id -> prints the http code so a missing permission is never silent
             local rp="$1" rid="$2" tok="${ADMIN[${1,,}]:-}"
