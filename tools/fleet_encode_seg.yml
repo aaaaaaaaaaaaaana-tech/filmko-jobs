@@ -72,6 +72,10 @@ jobs:
               case "$cl" in ''|*[!0-9]*) cl=0 ;; esac
               if [ "$cl" -gt 1048576 ] && [ "$sz" -lt $(( cl * 98 / 100 )) ]; then echo "verify: truncated - got $sz of $cl bytes"; return 1; fi
             fi
+            # فحص إطارات فعلي: المدة من moov بتفضل صحيحة في ملف مقطوع (faststart)، فبنشوف ffmpeg
+            # يقدر يفك أول إطار وآخر إطار. من غير ده الشريحة بتاخد ملف مقطوع وترجع "Invalid data".
+            if ! ffmpeg -nostdin -v error -i "$SRC" -map 0:v:0 -frames:v 1 -f null - >/dev/null 2>&1; then echo "verify: no decodable frame at the start"; return 1; fi
+            if ! ffmpeg -nostdin -v error -sseof -3 -i "$SRC" -map 0:v:0 -frames:v 1 -f null - >/dev/null 2>&1; then echo "verify: no decodable frame at the end (truncated)"; return 1; fi
             d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" 2>/dev/null | head -n1 | tr -d '\r')"
             case "$d" in ''|*[!0-9.]*) echo "verify: not a readable video"; return 1 ;; esac
             if [ "${need:-0}" -gt 0 ]; then awk -v d="$d" -v n="$need" 'BEGIN{ exit (d+2 >= n) ? 0 : 1 }' || { echo "verify: duration $d < needed $need"; return 1; }; fi
