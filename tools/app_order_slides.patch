@@ -14,9 +14,18 @@ index 6630e1c..02c89b8 100644
          val sealFile = System.getenv("SEAL_KEY_FILE")?.let { File(it) }
          val sealKey = if (sealFile != null && sealFile.exists()) sealFile.readText().trim() else ""
 diff --git a/app/src/main/java/com/filmko/app/HeroSlider.kt b/app/src/main/java/com/filmko/app/HeroSlider.kt
-index 6011e85..8d97c2c 100644
+index 6011e85..ae263f5 100644
 --- a/app/src/main/java/com/filmko/app/HeroSlider.kt
 +++ b/app/src/main/java/com/filmko/app/HeroSlider.kt
+@@ -60,7 +60,7 @@ class HomeOpts(private val c: Map<String, Any?>) {
+     val slider = b("hmSlider", true)
+     val auto = b("hmAuto", true)
+     val secs = i("hmSecs", 5, 2, 20)
+-    val perSec = i("hmPer", 2, 1, 2)
++    val perSec = i("hmPer", 1, 1, 2)   // شريحة واحدة من كل قسم (Adel 03:07)
+     val max = i("hmMax", 6, 1, 8)
+     val badges = b("hmBadges", true)
+     val tint = b("hmTint", true)
 @@ -76,7 +76,9 @@ class HomeOpts(private val c: Map<String, Any?>) {
      val perf = (c["hmPerf"] as? String)?.takeIf { it in listOf("auto", "on", "off") } ?: "auto"
  
