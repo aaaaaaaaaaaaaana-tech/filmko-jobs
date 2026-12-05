@@ -57,6 +57,10 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
         run: node tools/cat_fix_names.mjs
+      - name: correct the section of specific titles (tools/cat_sections_fix.json, verified byte-identical otherwise)
+        env:
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+        run: node tools/cat_fix_section.mjs
       - name: add published titles that have media but are missing from the static index (moved.txt + live /cat, no Firestore)
         env:
           SEAL_KEY: ${{ secrets.SEAL_KEY }}
