@@ -3,13 +3,13 @@
 // It only ADDS: new title entries, new episode entries, new k/ files. Every existing entry/file is kept byte-identical.
 // Writes only changed files under work/cat/. Aborts (writes nothing) if any old entry would change.
 import fs from 'node:fs';
-import { sealEnc } from './fs.mjs';
+import { sealEnc, sealDec } from './fs.mjs';
 const DIR = process.argv[2] || 'catadd', SITE = process.env.SITE || 'filmko-main', BASE = `https://${SITE}.web.app/cat/`, KEY = process.env.SEAL_KEY;
 const get = async (n) => { try { const r = await fetch(BASE + n + '?x=' + Date.now(), { headers: { 'Cache-Control': 'no-cache' } }); if (r.ok) return await r.json(); } catch {} return null; };
 const put = (n, o) => { const p = 'work/cat/' + n; fs.mkdirSync(p.slice(0, p.lastIndexOf('/')), { recursive: true }); fs.writeFileSync(p, JSON.stringify(o)); };
 const plainOf = (f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, 'stringValue' in v ? v.stringValue : 'booleanValue' in v ? v.booleanValue : 'integerValue' in v ? Number(v.integerValue) : null]));
 const adds = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((f) => /^catadd-.*\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(`${DIR}/${f}`, 'utf8'))) : [];
-if (!adds.length) { console.log('no catadd files: nothing to do'); process.exit(0); }
+if (!adds.length && !process.env.REORDER) { console.log('no catadd files: nothing to do'); process.exit(0); }
 if (!KEY) { console.error('SEAL_KEY missing'); process.exit(1); }
 const seed = Object.fromEntries(JSON.parse(fs.readFileSync('tools/cat_seed.json', 'utf8')).map((t) => [t.id, t]));
 const idx = await get('index.json'); if (!idx || !Array.isArray(idx.titles)) { console.error('live index.json unreadable: abort, nothing written'); process.exit(1); }
@@ -48,10 +48,14 @@ for (const a of adds) {
   }
 }
 const out = { ...idx, titles: [...idx.titles, ...newTitles] };
-out.titles.sort((x, y) => (y.d.createdAt || 0) - (x.d.createdAt || 0)); out.at = Date.now();
+// order: newest PRODUCTION date first (release date, then year), createdAt only as the tiebreak (Adel 02:49). The date lives inside the sealed _c, so decrypt it here with SEAL_KEY.
+const prodKey = (t) => { try { const c = sealDec(KEY, t.id, t.d._c); const rd = String(c.releaseDate || c.release_date || c.date || ''); const y = Number(c.year) || 0; return [rd.slice(0, 10) || (y ? y + '-00-00' : ''), y]; } catch { return ['', 0]; } };
+const pk = new Map(out.titles.map((t) => [t.id, prodKey(t)]));
+out.titles.sort((x, y) => { const a = pk.get(x.id), b = pk.get(y.id); return (b[0] > a[0] ? 1 : b[0] < a[0] ? -1 : 0) || (y.d.createdAt || 0) - (x.d.createdAt || 0); }); out.at = Date.now();
+console.log('order sample (first 5):', out.titles.slice(0, 5).map((t) => t.id + ':' + pk.get(t.id)[0]).join(' '));
 // guard: every old entry must still be there, byte-identical
 const keep = JSON.stringify(out.titles.filter((t) => oldIds.has(t.id)).sort((x, y) => x.id < y.id ? -1 : 1)), was = JSON.stringify([...idx.titles].sort((x, y) => x.id < y.id ? -1 : 1));
 if (keep !== was || out.titles.length !== idx.titles.length + newTitles.length) { console.error('VERIFY FAIL: old entries changed, nothing written'); process.exit(2); }
 for (const [tid, ef] of Object.entries(epFiles)) put(`e/${tid}.json`, ef);
-if (newTitles.length) put('index.json', out);
+if (newTitles.length || JSON.stringify(out.titles.map((t) => t.id)) !== JSON.stringify(idx.titles.map((t) => t.id))) put('index.json', out);
 console.log(`catalog_add: old titles ${idx.titles.length} unchanged (byte-identical), new titles ${newTitles.length} [${newTitles.map((t) => t.id)}], new episodes ${ne}, new k files ${nk}`);
