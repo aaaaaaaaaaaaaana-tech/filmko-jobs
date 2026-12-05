@@ -328,6 +328,29 @@ echo "vkeys/$ID verified: k decodes to 32 bytes"
 
 echo "Firestore updated: $TARGET_DOC vkeys/$ID vmirrors/$ID"
 
+# ---- catadd record: the static catalog's ONLY input, written here from this job's own data.
+# Publishing must never depend on a Firestore read: catalog_add.yml downloads catadd-*.json and
+# rebuilds /cat/index.json + /cat/e/ + /cat/k/ from them, so a 429 can no longer stop a finished
+# work from reaching the app. (عادل: الفهرس الثابت لازم يتحدّث بدون Firestore)
+if [ "${DRY_RUN:-0}" != "1" ]; then
+  catadd_kind="movie"; printf '%s' "$TARGET_DOC" | grep -q '/episodes/' && catadd_kind="series"
+  catadd_json="$(jq -n --arg id "$ID" --arg doc "$TARGET_DOC" --arg title "$PARENT_TITLE" \
+    --argjson ts "$(date +%s)" --argjson fields "$fields" \
+    --argjson vm "$(cat mirrors_merged.json)" --arg k "$KFIN" \
+    --arg nm "${NAME:-}" --arg kind "$catadd_kind" '
+      {id:$id, doc:$doc, title:$title, ts:$ts, fields:$fields, vm:$vm, k:$k}
+      + (if $nm != "" then {tseed:{id:$title, type:$kind,
+            section:(if $kind == "series" then "ar_series" else "ar_movie" end),
+            name:$nm, poster:"", year:""}} else {} end)')"
+  printf '%s' "$catadd_json" > "catadd-$ID.json"
+  gh release view catadd -R "$REPO" >/dev/null 2>&1 || gh release create catadd -R "$REPO" -t catadd -n "static catalog records (published works, no Firestore)" >/dev/null 2>&1 || true
+  if gh release upload catadd "catadd-$ID.json" -R "$REPO" --clobber >/dev/null 2>&1; then
+    echo "catadd-$ID.json uploaded: static catalog input written with no Firestore read"
+  else
+    echo "WARN: catadd-$ID.json upload failed - /cat/ will not list $ID until it is uploaded"
+  fi
+fi
+
 # ---- static catalog feed (no Firestore): hand the finished work to catalog_add.yml ----
 catadd_need=0; catadd_ok=0
 if [ "${DRY_RUN:-1}" != 1 ] && [ -n "${KFIN:-}" ] && { [ -n "${DOC_PATH:-}" ] && [ -z "${DOC_PATH_GATED:-}" ] || case "$mask" in *published*) true;; *) false;; esac; }; then
