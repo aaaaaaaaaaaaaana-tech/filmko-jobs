@@ -1,0 +1,19 @@
+name: cat audit
+run-name: cat audit
+on:
+  workflow_dispatch: {}
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: audit
+        env:
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: node tools/cat_audit.mjs > /tmp/audit.json; tail -c 200 /tmp/audit.json
+      - uses: actions/upload-artifact@v4
+        with: { name: audit, path: /tmp/audit.json }
