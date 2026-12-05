@@ -108,7 +108,7 @@ jobs:
             [ -n "$URL" ] || { echo "no url"; exit 1; }
           fi
           # أكوام بيدي صفحة والرابط المباشر جواها بيخلص بعد دقايق: كل شريحة بتحل لنكها بنفسها.
-          src_is_page() { printf '%s' "${1:-}" | grep -Eq 'akwam\.[a-z]+/(movie|series|episode)/'; }
+          src_is_page() { printf '%s' "${1:-}" | grep -Eq 'akwam\.[a-z]+/(movie|series|episode|download)/'; }
           src_direct() { local html; html="$(curl -sL --max-time 45 --connect-timeout 10 -A "Mozilla/5.0" ${REFERER:+-e "$REFERER"} "$1" 2>/dev/null || true)"; printf '%s' "$html" | grep -oE 'https://s[0-9]+d[0-9]*\.dl365s\.com/download/[^"'"'"' <>]+\.mp4' | head -n1; }
           # ===== النطاق بدل الملف الكامل: كل شريحة بتقرا نطاقها من الرابط (HTTP range) =====
           # قبل كده كل شريحة كانت بتنزّل الفيلم كامل (1.34GB × 16 شريحة) وده اللي كان بيحرق المكن.
