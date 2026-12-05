@@ -56,6 +56,12 @@ jobs:
           printf '%s' "$QUALS" | grep -Eq '^[0-9 ]+$' || { echo "bad qualities"; exit 1; }
           mkdir -p work; SRC=work/src.bin
           HR="${HOME_REPO:-$GITHUB_REPOSITORY}"
+          # نبض الشريحة: seg_watch بيلغي أي شريحة مالهاش نبض متحرك (7 أو 25 دقيقة حسب وجود نبض سابق).
+          # القالب ده كان ناسيه، فكل شرائح الأسطول كانت بتتلغي وهي شغالة صح (مقيس: 2 شريحة اتلغت 14:26
+          # والـpart release في المستودع الرئيسي فيه 0 أصول = مفيش hb خالص).
+          gh release view "part-$VID" -R "$HR" >/dev/null 2>&1 || gh release create "part-$VID" -R "$HR" -t "part $VID" -n "slices" >/dev/null 2>&1 || true
+          ( _last=-1; while true; do sleep 60; _cur="$(du -sk work 2>/dev/null | cut -f1)"; if [ "$_cur" != "$_last" ]; then printf '%s %s\n' "$(date +%s)" "$_cur" > "hb-$IDX.txt"; gh release upload "part-$VID" "hb-$IDX.txt" -R "$HR" --clobber >/dev/null 2>&1 || true; _last="$_cur"; fi; done ) >/dev/null 2>&1 &
+          echo "heartbeat started idx=$IDX home=$HR"
           got=0; SEEK=1
           NEED=0
           if [ "${PIECE:-}" = 1 ]; then NEED="${LEN:-0}"; elif [ "${LEN:-0}" -gt 0 ]; then NEED=$(( ${START:-0} + ${LEN:-0} )); fi
