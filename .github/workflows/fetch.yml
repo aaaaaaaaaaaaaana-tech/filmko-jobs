@@ -422,7 +422,7 @@ jobs:
               _lf=""; _livemine=""
               for a_ in "${LIVE[@]}"; do _o_="$(ghx "$a_" run list -R "${FLEET_R[$a_]}" -w encode_seg.yml -L 100 --json status,displayTitle -q '[.[]|select(.status!="completed")|(.displayTitle//"")]|.[]' 2>/dev/null || true)"; _lf+="$_o_"$'\n'; _livemine+="$_o_"$'\n'; done
               LIVEF="$(printf '%s\n' "$_lf" | awk -v v="$VID" '{f=$0; sub("^encode-seg ";"",f); sub(" [0-9]+$";"",f); sub("^v-";"",f)} f!=v && !seen[f]++ {n++} END{print n+0}')"
-              DEFER=0; [ "$LIVEF" -ge 6 ] && DEFER=1   # Adel 17:46: نملأ 80 مقعد = 6 أفلام × شرائحها كاملة
+              DEFER=0; [ "$LIVEF" -ge 4 ] && DEFER=1   # خطوة واحدة لتحت: 4 أفلام (المصدر بيقطع الاتصال لما أفلام كتير تسحب مع بعض)
               echo "films with live slices: $LIVEF (this film excluded), defer=$DEFER"
               SLICE_ACC=()
               assets_all() { for i in "${LIVE[@]}"; do ghx "$i" release view "$TAGP" -R "${FLEET_R[$i]}" --json assets -q '.assets[].name' 2>/dev/null; done | sort -u; }
@@ -443,13 +443,13 @@ jobs:
                 PICK=-1
                 for ((a=0; a<NACC; a++)); do
                   n=$(( ${LOADF[$a]:-0} + ${VIRT[$a]:-0} ))
-                  [ "$n" -ge 20 ] && continue   # Adel 17:46: 20 تشغيل متزامن لكل حساب
+                  [ "$n" -ge 10 ] && continue   # خطوة واحدة لتحت: 10 لكل حساب
                   if [ "$n" -lt "$bl" ]; then bl=$n; PICK=$a; fi
                 done
                 VIRT[$PICK]=$(( ${VIRT[$PICK]:-0} + 1 ))
                 LOADF[$PICK]=$(( ${LOADF[$PICK]:-0} + 1 ))
               }
-              all_at_cap() { local a; for ((a=0; a<NACC; a++)); do [ $(( ${LOADF[$a]:-0} + ${VIRT[$a]:-0} )) -ge 20 ] || return 1; done; return 0; }
+              all_at_cap() { local a; for ((a=0; a<NACC; a++)); do [ $(( ${LOADF[$a]:-0} + ${VIRT[$a]:-0} )) -ge 10 ] || return 1; done; return 0; }
               disp_slice() { # $1 = slice index; tries the least-loaded account first, then the others
                 local si="$1" k a pref
                 if [ -n "${2:-}" ]; then pref="$2"; else pick_least; pref="$PICK"; fi

@@ -154,7 +154,7 @@ jobs:
             # السقف = 20 × عدد الحسابات (يكبر لوحده لما نضيف حساب) - أمر عادل 6:05
             OWNERS=$(printf '%s\n' "${R[@]}" | cut -d/ -f1 | sort -u | wc -l)
             # Adel 17:46: 20 تشغيل متزامن لكل حساب، والمقاعد بتتحسب بالحسابات (4) مش بالمستودعات
-            FULLCAP=$(( OWNERS * 20 )); [ "$FULLCAP" -lt 20 ] && FULLCAP=20
+            FULLCAP=$(( OWNERS * 10 )); [ "$FULLCAP" -lt 20 ] && FULLCAP=20
             # سقف الفشل ما ينزلش تحت 3 شرائح لكل حساب عشان فيلم واحد بـ12 شريحة يشتغل كامل
             FLOOR=$(( OWNERS * 10 )); [ "$FLOOR" -lt 20 ] && FLOOR=20
             # Adel 17:46: المقاعد تفضل مفتوحة — السقف ينزل بس لو الفشل غلب النجاح بفرق كبير (مش شريحة فشلت من 20 شغالة)
@@ -167,7 +167,7 @@ jobs:
               [ -n "${_t:-}" ] || continue
               _v="${_t#det-}"
               case "$FOCUSES" in *" $_v "*) continue ;; esac
-              [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 6 ] && break
+              [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 4 ] && break
               FOCUSES+="$_v "
             done <<< "$DETS"
             echo "focus films:${FOCUSES} live: $(awk -F: '{s[$2]+=$1} END{for(f in s) printf "%s=%d ",f,s[f]}' /tmp/livefilms 2>/dev/null)"
@@ -267,7 +267,7 @@ jobs:
                   best=-1; bl=999999
                   for i in "${!R[@]}"; do
                     [ "${REM[$i]:-0}" -lt 150 ] && continue
-                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 20 ] && continue   # Adel 17:46: 20 لكل حساب (بكل مستودعاته)
+                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 10 ] && continue   # خطوة واحدة لتحت: 10 لكل حساب (بكل مستودعاته)
                     [ "$i" = 0 ] && [ "${#R[@]}" -ge 2 ] && continue
                     case "$badacc" in *" $i "*) continue ;; esac
                     n="${LOAD[$i]:-0}"
@@ -280,7 +280,7 @@ jobs:
                   for i in "${!R[@]}"; do
                     [ "${REM[$i]:-0}" -lt 150 ] && continue
                     [ "$i" = 0 ] && [ "${#R[@]}" -ge 2 ] && continue
-                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 20 ] && continue
+                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 10 ] && continue
                     n="${LOAD[$i]:-0}"; [ "$n" -lt "$bl" ] && { bl=$n; best=$i; }
                   done
                 fi
