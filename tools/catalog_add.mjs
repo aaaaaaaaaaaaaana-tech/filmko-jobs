@@ -52,10 +52,11 @@ const out = { ...idx, titles: [...idx.titles, ...newTitles] };
 const prodKey = (t) => { try { const c = sealDec(KEY, t.id, t.d._c); const rd = String(c.releaseDate || c.release_date || c.date || ''); const y = Number(c.year) || 0; return [rd.slice(0, 10) || (y ? y + '-00-00' : ''), y]; } catch { return ['', 0]; } };
 const pk = new Map(out.titles.map((t) => [t.id, prodKey(t)]));
 out.titles.sort((x, y) => { const a = pk.get(x.id), b = pk.get(y.id); return (b[0] > a[0] ? 1 : b[0] < a[0] ? -1 : 0) || (y.d.createdAt || 0) - (x.d.createdAt || 0); }); out.at = Date.now();
+out.slides = [...out.titles].sort((x, y) => (y.d.createdAt || 0) - (x.d.createdAt || 0)).slice(0, 12).map((t) => t.id);   // top carousel: newest ADDED first (createdAt)
 console.log('order sample (first 5):', out.titles.slice(0, 5).map((t) => t.id + ':' + pk.get(t.id)[0]).join(' '));
 // guard: every old entry must still be there, byte-identical
 const keep = JSON.stringify(out.titles.filter((t) => oldIds.has(t.id)).sort((x, y) => x.id < y.id ? -1 : 1)), was = JSON.stringify([...idx.titles].sort((x, y) => x.id < y.id ? -1 : 1));
 if (keep !== was || out.titles.length !== idx.titles.length + newTitles.length) { console.error('VERIFY FAIL: old entries changed, nothing written'); process.exit(2); }
 for (const [tid, ef] of Object.entries(epFiles)) put(`e/${tid}.json`, ef);
-if (newTitles.length || JSON.stringify(out.titles.map((t) => t.id)) !== JSON.stringify(idx.titles.map((t) => t.id))) put('index.json', out);
+if (newTitles.length || JSON.stringify(out.titles.map((t) => t.id)) !== JSON.stringify(idx.titles.map((t) => t.id)) || JSON.stringify(out.slides) !== JSON.stringify(idx.slides)) put('index.json', out);
 console.log(`catalog_add: old titles ${idx.titles.length} unchanged (byte-identical), new titles ${newTitles.length} [${newTitles.map((t) => t.id)}], new episodes ${ne}, new k files ${nk}`);
