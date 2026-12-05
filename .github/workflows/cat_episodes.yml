@@ -1,0 +1,23 @@
+name: cat episodes
+run-name: cat episodes (static /cat/e/<titleId>.json from Firestore)
+# يولّد ملف حلقات ثابت لكل عمل، عشان التطبيق (2.8.64) يقرا الحلقات من Firestore أولاً
+# ولو فشل/اتأخر يقرا /cat/e/<titleId>.json بدل ما الشاشة تفضل فاضية.
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "17 */6 * * *"
+permissions:
+  contents: read
+concurrency:
+  group: cat-episodes
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: build episode files and deploy /cat/
+        run: python3 tools/cat_episodes.py
