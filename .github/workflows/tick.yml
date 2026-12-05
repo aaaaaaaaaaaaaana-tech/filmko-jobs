@@ -1,5 +1,5 @@
 name: tick
-run-name: tick (catalog + feeder every minute)
+run-name: tick (feeder every minute)
 on:
   schedule:
     - cron: "*/5 * * * *"
@@ -17,17 +17,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: dispatch every minute (index refresh + feeder)
+      - name: dispatch every minute (feeder only - catalog add is event-driven + a 10-minute cron)
         run: |
           set -u
           for i in 1 2 3 4 5; do
-            # الـworker بيعمل نفس الديسباتش كل دقيقة. لو لسه شغال، الدورة دي بتفوت عشان ما نضاعفش التشغيل
-            last="$(gh run list -R "$GITHUB_REPOSITORY" -w catalog_add.yml -L 1 --json createdAt -q '.[0].createdAt' 2>/dev/null || echo '')"
-            age=999
-            if [ -n "$last" ]; then age=$(( $(date -u +%s) - $(date -u -d "$last" +%s) )) || age=999; fi
-            if [ "$age" -lt 100 ]; then
-              echo "catalog tick $i skipped (worker dispatched ${age}s ago)"
-            elif gh workflow run catalog_add.yml -R "$GITHUB_REPOSITORY" -f deploy=true >/dev/null 2>&1; then echo "catalog tick $i"; else echo "catalog tick $i failed"; fi
             busy="$(gh run list -R "$GITHUB_REPOSITORY" -w akwam.yml -L 8 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"
             case "${busy:-0}" in ''|*[!0-9]*) busy=0 ;; esac
             if [ "$busy" -eq 0 ]; then
