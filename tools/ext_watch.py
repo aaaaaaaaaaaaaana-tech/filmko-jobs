@@ -163,7 +163,10 @@ def main():
         if age < MIN_AGE_MIN and vid not in server_items: print(vid, f"skip: release {age:.0f} min old (< {MIN_AGE_MIN})"); continue
         mine = [r for r in runs if vid in r.get("displayTitle", "")]
         if any(r["status"] in ("queued", "in_progress", "waiting", "pending") for r in mine): print(vid, "skip: run in progress"); continue
-        if sum(1 for r in mine if r.get("conclusion") == "failure" and (time.time() - __import__("calendar").timegm(time.strptime(r.get("createdAt", "1970-01-01T00:00:00Z"), "%Y-%m-%dT%H:%M:%SZ"))) < 7200) >= 3: print(vid, "skip: 3 failed runs in the last 2h, retried automatically later"); continue
+        _fails = [r for r in mine if r.get("conclusion") == "failure" and (time.time() - calendar.timegm(time.strptime(r.get("createdAt", "1970-01-01T00:00:00Z"), "%Y-%m-%dT%H:%M:%SZ"))) < 7200]
+        # a run that succeeded AFTER those failures means the cause is gone (dead link, empty release): do not keep skipping
+        _newer_ok = any(r.get("conclusion") == "success" and r.get("createdAt", "") > max(f.get("createdAt", "") for f in _fails) for r in mine) if _fails else False
+        if len(_fails) >= 3 and not _newer_ok: print(vid, f"skip: {len(_fails)} failed runs in the last 2h with no success since, retried automatically later"); continue
         cmd = ["workflow", "run", "publish_ext.yml", "-R", REPO, "-f", f"id={vid}", "-f", f"title_id={tid}", "-f", "dry_run=false", "-f", "min_copies=1"]
         if path: cmd += ["-f", f"doc_path={path}"]
         ready.append((-1 if "prio" in (json.loads(rel.stdout).get("body") or "") else (1 if path else (0 if age < 300 else 2)), age, vid, cmd))
