@@ -54,6 +54,7 @@ for tid in ids:
                     break
     if b:
         k_ok += 1
+        open(kp, "wb").write(b)
         open(f"{CAT}/m/{tid}.json", "wb").write(b)
         m_ok += 1
     else:
