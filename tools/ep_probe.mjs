@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
 const series = process.env.SERIES || 'https://akwam.ss/series/5912';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 const get = async (u, ref) => {
-  const h = { 'User-Agent': UA }; if (ref) h.Referer = ref;
+  const h = { 'User-Agent': UA }; if (ref) h.Referer = encodeURI(ref);
   const r = await fetch(u, { headers: h }); return await r.text();
 };
 const h = await get(series);
