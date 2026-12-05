@@ -67,3 +67,47 @@ for tid in ids:
 print(f"titles={len(ids)} k={k_ok} (new={k_new}) m={m_ok} missing={len(missing)}")
 if missing:
     print("MISSING_K " + " ".join(missing))
+
+# الحلقات: التطبيق بيقرا /cat/k|m/<titleId>s01e001.json للحلقة، والـdeploy بيرفع work/cat بس
+# فبيشيل أي ملف مش موجود فيه. قبل كده cat_km كان بيكتب للعناوين بس، فكل deploy كان بيمسح m الحلقات
+# (حصل فعلاً: ak9ffc10589cs01e001 بقى k=200 وm=404 الساعة 14:19).
+ep_ids = set()
+edir = f"{CAT}/e"
+if os.path.isdir(edir):
+    for f in os.listdir(edir):
+        if not f.endswith(".json"):
+            continue
+        try:
+            d = json.load(open(os.path.join(edir, f)))
+        except Exception:
+            continue
+        for ep in d.get("eps") or []:
+            for _kk, vv in ep.items():
+                if isinstance(vv, str) and vv.startswith("flk://"):
+                    ep_ids.add(vv.split("flk://", 1)[1].split("/", 1)[0])
+ep_ok = ep_skip = 0
+for wid in sorted(ep_ids):
+    kp = f"{CAT}/k/{wid}.json"
+    b = open(kp, "rb").read() if os.path.exists(kp) else None
+    if not b:
+        b = get(f"{BASE}/cat/k/{wid}.json")
+        if not (b and b.lstrip()[:1] == b"{"):
+            ep_skip += 1  # حلقة لسه ما اتنشرتش: مفيش k، فمفيش m
+            continue
+    open(kp, "wb").write(b)
+    open(f"{CAT}/m/{wid}.json", "wb").write(b)
+    ep_ok += 1
+print(f"episodes={len(ep_ids)} k/m={ep_ok} unpublished={ep_skip}")
+
+# الشرط اللي بيوقف النشر: أي id عنده k لازم يكون عنده m في نفس الدورة
+bad = []
+kdir = f"{CAT}/k"
+for f in sorted(os.listdir(kdir)):
+    if not f.endswith(".json"):
+        continue
+    if not os.path.exists(f"{CAT}/m/{f}"):
+        bad.append(f[:-5])
+if bad:
+    print("GUARD_FAIL k_without_m " + " ".join(bad))
+    sys.exit(1)
+print("GUARD_OK every k has m")
