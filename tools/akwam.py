@@ -283,6 +283,29 @@ def cfg_set(**kw):
     fs_set("config/akwam", kw)
 
 
+def _as_dict(v):
+    """قيمة الإعداد قد ترجع نص JSON (إعداد قديم/نسخة lastgood) — نحوّلها قاموس دايماً"""
+    if isinstance(v, dict):
+        return v
+    if isinstance(v, str):
+        try:
+            d = json.loads(v)
+            return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+def sec_stats_put(sec, added):
+    """آخر نجاح لكل قسم + عدد الأعمال المسحوبة — قياس مطلوب في التقرير"""
+    try:
+        st = _as_dict(CUR_CFG.get("secStats"))
+        st[sec] = {"at": int(time.time() * 1000), "added": int(added)}
+        cfg_set(secStats=json.dumps(st, ensure_ascii=False))
+    except Exception as e:
+        log("  ! إحصاء القسم:", str(e)[:60])
+
+
 # ---------------------------------------------------------------- akwam
 def base_url(c):
     return ((c.get("url") or "https://akwam.ss").rstrip("/")) or "https://akwam.ss"
@@ -1282,8 +1305,13 @@ def preflight(c):
     return True
 
 
+CUR_CFG = {}
+
+
 def main():
+    global CUR_CFG
     c = cfg()
+    CUR_CFG = c if isinstance(c, dict) else {}
     if not c:
         log("config/akwam مش موجود")
         return 0
@@ -1458,14 +1486,24 @@ def main():
     def run_old(cap):
         log("حارس القديم (حد %d أعمال جديدة)" % cap)
         total_new = 0
-        pages = c.get("oldPages") or {}
+        sec_add = {}
+        pages = _as_dict(c.get("oldPages"))
         # all sections in parallel (same rule as the new guard): fetch each section's page once, then take one new work per section per round
         lists, last_of, ptr = {}, {}, {}
         for sec in SEC:
             if not (c.get("s_" + sec) is True or c.get("s_" + sec) == "true"):
                 continue
             p = int(pages.get(sec) or 1) if isinstance(pages, dict) else 1
-            ids, last = listing(base, sec, p)
+            ids, last = [], 1
+            for _try in (1, 2):      # إعادة محاولة في نفس الدورة بدل ما القسم يفشل للدورة الجاية
+                try:
+                    ids, last = listing(base, sec, p)
+                except Exception as e:
+                    ids, last = [], 1
+                    log("  ! قائمة", SEC_AR[sec], "فشلت (محاولة %d):" % _try, str(e)[:80])
+                if ids:
+                    break
+                time.sleep(2)
             lists[sec] = ids; last_of[sec] = (p, last); ptr[sec] = 0
             log(" ", SEC_AR[sec], "صفحة", p, "من", last, "—", len(ids), "عمل")
         while total_new < cap and any(ptr[x] < len(lists[x]) for x in lists):
@@ -1480,17 +1518,23 @@ def main():
                             continue
                         if take(info, sec) == "new":
                             total_new += 1
+                            sec_add[sec] = sec_add.get(sec, 0) + 1
                             break
                     except Exception as e:
                         log("   ! خطأ في العمل، بنكمل اللي بعده:", str(e)[:80])
                     time.sleep(0.5)
         for sec in lists:
             p, last = last_of[sec]
+            if not isinstance(pages, dict):
+                pages = {}
             if ptr[sec] >= len(lists[sec]):
                 pages[sec] = (p % max(last, 1)) + 1
         cfg_set(oldPages=json.dumps(pages), oldDone=int(c.get("oldDone") or 0) + total_new,
                 oldTotal=int(c.get("oldTotal") or 0), lastAt=int(time.time() * 1000),
                 lastAdded=total_new)
+        for _s in lists:
+            if lists[_s]:
+                sec_stats_put(_s, sec_add.get(_s, 0))
         log("خلص القديم، جديد:", total_new)
         return 0
 
@@ -1545,6 +1589,7 @@ def main():
         log("خلص (مصدر متعلم)، شاف %d وضاف %d" % (seen, total_new))
         return 0
     # all sections in parallel: round-robin, one new work per section per pass, until CAP (user rule 17:20: no section waits behind another)
+    sec_add = {}
     skip_urls = set()   # works already judged "not new" in this run: later passes skip them (each pass used to re-scan ~100 duplicates, ~6 min per pass, so the run hit its time limit)
     for QUOTA in [1] * max(CAP, 1):
         if total_new >= CAP:
@@ -1554,7 +1599,16 @@ def main():
                 continue
             sec_start = total_new
             for page in range(1, MAX_PAGES + 1):
-                ids, last = listing(base, sec, page)
+                ids, last = [], 1
+                for _try in (1, 2):
+                    try:
+                        ids, last = listing(base, sec, page)
+                    except Exception as e:
+                        ids, last = [], 1
+                        log("  ! قائمة", SEC_AR[sec], "فشلت (محاولة %d):" % _try, str(e)[:80])
+                    if ids:
+                        break
+                    time.sleep(2)
                 if os.environ.get("ONLY_URL"):   # تجربة: الحارس التلقائي يعالج عمل واحد بعينه بس
                     ids = [os.environ["ONLY_URL"]] if (sec == list(SEC)[0] and page == 1) else []
                 log(" ", SEC_AR[sec], "صفحة", page, "—", len(ids), "عمل")
@@ -1574,6 +1628,7 @@ def main():
                             continue
                         if take(info, sec) == "new":
                             total_new += 1
+                            sec_add[sec] = sec_add.get(sec, 0) + 1
                         else:
                             skip_urls.add(u)
                     except Exception as e:
@@ -1584,6 +1639,9 @@ def main():
                     break
     cfg_set(lastAt=int(time.time() * 1000), lastSeen=seen, lastAdded=total_new,
             lastNote="" if total_new else "مفيش جديد", health=int(time.time() * 1000))
+    for _s in SEC:
+        if (c.get("s_" + _s) is True or c.get("s_" + _s) == "true"):
+            sec_stats_put(_s, sec_add.get(_s, 0))
     log("خلص، شاف %d وضاف %d" % (seen, total_new))
     if MODE == "auto" and old_on and total_new < CAP:
         return run_old(CAP - total_new)    # القديم بيكمل في نفس الدورة بالباقي من الحد (نفس take والـclaims: مفيش تكرار)
