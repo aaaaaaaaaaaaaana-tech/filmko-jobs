@@ -34,6 +34,32 @@ jobs:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
     steps:
       - uses: actions/checkout@v5
+      - name: collect part assets from fleet repos (slices upload to the account repo, not here)
+        env:
+          GH_FLEET: ${{ secrets.GH_FLEET }}
+          IN_ID2: ${{ inputs.id }}
+        run: |
+          set -u
+          ID2="${IN_ID2:-}"; [ -n "$ID2" ] || { echo "no id: skip collect"; exit 0; }
+          T="part-$ID2"
+          n=$(gh release view "$T" --json assets -q '.assets|length' 2>/dev/null || echo 0)
+          if [ "${n:-0}" -gt 0 ]; then echo "local $T already has $n assets"; exit 0; fi
+          mkdir -p work/part; got=0
+          printf '%s' "${GH_FLEET:-}" > /tmp/f.txt
+          while IFS='|' read -r fr ft; do
+            [ -n "${ft:-}" ] || continue
+            echo "::add-mask::$ft"
+            c=$(GH_TOKEN="$ft" gh release view "$T" -R "$fr" --json assets -q '.assets|length' 2>/dev/null || echo 0)
+            echo "fleet $fr: $c assets"
+            [ "${c:-0}" -gt 0 ] || continue
+            GH_TOKEN="$ft" gh release download "$T" -R "$fr" -D work/part --clobber >/dev/null 2>&1 && got=1 && echo "collected from $fr"
+          done < /tmp/f.txt
+          if [ "$got" = 1 ]; then
+            gh release view "$T" >/dev/null 2>&1 || gh release create "$T" -t "$T" -n "slices" >/dev/null 2>&1
+            gh release upload "$T" work/part/* --clobber >/dev/null 2>&1 && echo "local $T now has $(gh release view "$T" --json assets -q '.assets|length') assets"
+          else
+            echo "no fleet part assets for $T"
+          fi
       - name: encrypt release assets (AES-256-CTR) and remove the plain files
         shell: bash
         run: |
