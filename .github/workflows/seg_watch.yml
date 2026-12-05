@@ -133,18 +133,29 @@ jobs:
             fi
             if [ -z "$DETS" ]; then idle=$((idle+1)); [ "$idle" -ge 3 ] && break; sleep 20; continue; fi
             idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
-            # Adel 17:00: فيلم واحد في المرة — الأسطول كله على فيلم واحد لحد ما ينشر، وبعده اللي بعده
-            FOCUS=""; _best_n=0
+            # Adel 17:05: فيلمين بالتوازي كحد أقصى، كل واحد كل شرائحه، والسقف 3 شرائح لكل حساب
+            FOCUSES=" "; _live_all=""
             for i in "${!R[@]}"; do
               _o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,displayTitle -q '[.[]|select(.status!="completed")|.displayTitle|sub("^encode-seg ";"")|sub(" [0-9]+$";"")]|group_by(.)|map({v:.[0],n:length})|.[]|"\(.n) \(.v)"' 2>/dev/null || true)"
-              while read -r _n _v; do
-                [ -n "${_v:-}" ] || continue
-                _v="${_v#v-}"
-                if [ "${_n:-0}" -gt "$_best_n" ]; then _best_n=$_n; FOCUS="$_v"; fi
-              done <<< "$_o"
+              _live_all+="$_o"$'\n'
             done
-            if [ -z "$FOCUS" ]; then FOCUS="$(printf '%s\n' "$DETS" | head -1 | awk '{print $1}' | sed 's/^det-//')"; fi
-            echo "focus film: ${FOCUS:-none} (live slice runs: $_best_n)"
+            # 1) اللي عنده شرائح شغالة دلوقتي بيكمّل الأول (بحد أقصى 2)
+            while read -r _n _v; do
+              [ -n "${_v:-}" ] || continue
+              _v="${_v#v-}"
+              case "$FOCUSES" in *" $_v "*) continue ;; esac
+              [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 2 ] && break
+              FOCUSES+="$_v "
+            done <<< "$(printf '%s' "$_live_all" | awk 'NF{print $1" "$2}' | sort -k1 -nr)"
+            # 2) لو أقل من 2، نكمل من الطابور (الأقرب للخلاص الأول)
+            while read -r _t _ts; do
+              [ -n "${_t:-}" ] || continue
+              _v="${_t#det-}"
+              case "$FOCUSES" in *" $_v "*) continue ;; esac
+              [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 2 ] && break
+              FOCUSES+="$_v "
+            done <<< "$DETS"
+            echo "focus films:${FOCUSES}"
             # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
             ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ); CUT12=$(date -u -d '-12 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=()
             for i in "${!R[@]}"; do
@@ -216,8 +227,8 @@ jobs:
                 fi
                 continue
               fi
-              # Adel 17:00: فيلم واحد في المرة — الباقي يستنى
-              if [ -n "$FOCUS" ] && [ "$vid" != "$FOCUS" ]; then echo "$TAG: waiting (focus is $FOCUS)"; continue; fi
+              # Adel 17:05: فيلمين بالتوازي كحد أقصى — الباقي يستنى
+              case "$FOCUSES" in *" $vid "*) ;; *) echo "$TAG: waiting (queue:${FOCUSES})"; continue ;; esac
               # failover for slices that have no live run (or a hung one)
               RUNS=""
               for i in "${!R[@]}"; do
@@ -242,7 +253,7 @@ jobs:
                   [ $(( now - dts )) -lt 90 ] && continue
                   [ $(( now - ${LASTD[$vid-$si]:-0} )) -lt 90 ] && continue
                 fi
-                _cap="$SEGCAP"; [ "$vid" = "$FOCUS" ] && _cap=$(( nseg + 4 ))
+                _cap="$SEGCAP"; case "$FOCUSES" in *" $vid "*) _cap=$(( nseg * 2 + 8 )) ;; esac
                 if [ "$ACTIVE" -ge "$_cap" ]; then continue; fi
                 # least-loaded account
                 # Adel 16:20: مفيش شرائح على المستودع الرئيسي طالما فيه حساب أسطول متاح،
@@ -252,6 +263,7 @@ jobs:
                   best=-1; bl=999999
                   for i in "${!R[@]}"; do
                     [ "${REM[$i]:-0}" -lt 150 ] && continue
+                    [ "${LOAD[$i]:-0}" -ge 3 ] && continue   # Adel 17:05: 3 شرائح لكل حساب كحد أقصى
                     [ "$i" = 0 ] && [ "${#R[@]}" -ge 2 ] && continue
                     case "$badacc" in *" $i "*) continue ;; esac
                     n="${LOAD[$i]:-0}"
