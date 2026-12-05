@@ -24,6 +24,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_RD1: ${{ secrets.GH_RD1 }}
       GH_RD2: ${{ secrets.GH_RD2 }}
+      GH_FLEET_ADMIN: ${{ secrets.GH_FLEET_ADMIN }}
       ONCE: ${{ inputs.once }}
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
@@ -76,6 +77,36 @@ jobs:
           done < <(for try in 1 2 3; do o="$(node tools/gh_fleet.mjs 2>/dev/null || true)"; [ -n "$o" ] && { printf '%s\n' "$o"; break; }; sleep 3; done)
           echo "accounts: ${#R[@]}"
           ghx() { local i="$1"; shift; GH_TOKEN="${T[$i]}" gh "$@"; }
+          # توكن إداري (actions: write) لكل حساب: القراءة تكفي للرقابة، لكن إلغاء run محتاج كتابة.
+          # من غيره الشريحة المتعلقة بتقعد للأبد ومحدش قادر ينضفها (403).
+          declare -A ADMIN
+          if [ -n "${GH_FLEET_ADMIN:-}" ]; then
+            while IFS='|' read -r ar at; do
+              [ -n "${ar:-}" ] && [ -n "${at:-}" ] || continue
+              echo "::add-mask::$at"
+              ADMIN["${ar,,}"]="$at"
+            done <<< "$GH_FLEET_ADMIN"
+          fi
+          cancel_run() { # repo run_id -> prints the http code so a missing permission is never silent
+            local rp="$1" rid="$2" tok="${ADMIN[${1,,}]:-}"
+            local c
+            if [ -n "$tok" ]; then
+              c="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $tok" "https://api.github.com/repos/$rp/actions/runs/$rid/cancel")"
+            else
+              c="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$rp/actions/runs/$rid/cancel")"
+            fi
+            echo "cancel $rp/$rid -> $c (admin=${tok:+yes}${tok:-no})"
+          }
+          # قدرة الإلغاء لكل حساب مرة في الدورة: 404 = معاه كتابة (الـrun مش موجود)، 403 = مفيش صلاحية
+          for i in "${!R[@]}"; do
+            rp="${R[$i]}"
+            if [ -n "${ADMIN[${rp,,}]:-}" ]; then
+              c="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer ${ADMIN[${rp,,}]}" "https://api.github.com/repos/$rp/actions/runs/1/cancel")"
+            else
+              c="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer ${T[$i]}" "https://api.github.com/repos/$rp/actions/runs/1/cancel")"
+            fi
+            case "$c" in 404|204) echo "cancel_perm $rp ok (admin=${ADMIN[${rp,,}]:+yes})" ;; *) echo "cancel_perm $rp MISSING admin token (http $c) - a stuck slice on this account cannot be cancelled" ;; esac
+          done
           declare -A TRY LASTD RES
           idle=0; end=$(( $(date +%s) + 3300 ))
           while [ "$(date +%s)" -lt "$end" ]; do
@@ -171,7 +202,7 @@ jobs:
                   lim=420; [ "${has_hb:-0}" -eq 0 ] && lim=1500
                   hung="$(printf '%s\n' "$live" | awk -v now="$now" -v hb="$hbt" -v lim="$lim" '$2=="in_progress" { lp=$3; if (hb>lp) lp=hb; if ((now-lp)>lim || (now-$3)>3600) print $4" "$5 }')"
                   [ -n "$hung" ] || continue
-                  while read -r rid ri; do [ -n "$rid" ] && ghx "$ri" run cancel "$rid" -R "${R[$ri]}" >/dev/null 2>&1 || true; done <<< "$hung"
+                  while read -r rid ri; do [ -n "$rid" ] && cancel_run "${R[$ri]}" "$rid"; done <<< "$hung"
                   echo "slice $si of $TAG: cancelled (no progress for 7 min)"; ACTIVE=$((ACTIVE>0?ACTIVE-1:0)); sleep 5
                 else
                   [ $(( now - dts )) -lt 90 ] && continue
