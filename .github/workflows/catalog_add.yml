@@ -77,6 +77,13 @@ jobs:
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
         run: python3 tools/cat_appjson_fs.py
+      - name: debug cat build (episode files present before deploy)
+        run: |
+          ls work/cat/m | wc -l; ls work/cat/m | grep -c 's01e' || true
+          for f in ak9ffc10589cs01e001 ak54bd51f8d2s01e001; do
+            [ -s "work/cat/m/$f.json" ] && echo "BUILD_HAS m/$f $(stat -c %s work/cat/m/$f.json)" || echo "BUILD_MISSING m/$f"
+            [ -s "work/cat/k/$f.json" ] && echo "BUILD_HAS k/$f $(stat -c %s work/cat/k/$f.json)" || echo "BUILD_MISSING k/$f"
+          done
       - name: deploy to Firebase Hosting (/cat/ only, no Firestore)
         if: ${{ inputs.selftest != 'true' && inputs.deploy != 'false' }}
         run: python3 tools/catalog_deploy.py
