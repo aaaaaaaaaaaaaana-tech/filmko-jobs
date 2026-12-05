@@ -787,6 +787,17 @@ def make_title(item_id, info, meta, sec):
     if DRY:
         log("    [dry] title", body["id"], body["name"])
         return True
+    # بذرة الكتالوج من TMDb/المصدر وقت الحجز: الاسم والبوستر والسنة بيتكتبوا هنا،
+    # فالنشر بعد كده مش محتاج أي قراءة Firestore عشان يعرف الاسم (أمر عادل 4:25).
+    try:
+        _sp = "tools/cat_seed_auto.json"
+        _cur = json.load(open(_sp)) if os.path.exists(_sp) else []
+        _ent = {k: body.get(k) for k in ("id", "name", "year", "type", "section", "tmdb", "poster", "story")}
+        _cur = [x for x in _cur if x.get("id") != body["id"]] + [_ent]
+        json.dump(_cur, open(_sp, "w"), ensure_ascii=False, indent=0)
+        log("    seed:", body["id"], body["name"])
+    except Exception as _e:
+        log("    ! seed:", str(_e)[:60])
     ensure_actors(meta)
     try:
         r = subprocess.run(["node", "tools/akwam_title.mjs"], input=json.dumps(body), text=True,

@@ -11,7 +11,9 @@ const plainOf = (f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) =
 const adds = fs.existsSync(DIR) ? fs.readdirSync(DIR).filter((f) => /^catadd-.*\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(`${DIR}/${f}`, 'utf8'))) : [];
 if (!adds.length && !process.env.REORDER) { console.log('no catadd files: nothing to do'); process.exit(0); }
 if (!KEY) { console.error('SEAL_KEY missing'); process.exit(1); }
-const seed = Object.fromEntries(JSON.parse(fs.readFileSync('tools/cat_seed.json', 'utf8')).map((t) => [t.id, t]));
+const seedFile = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return []; } };
+// cat_seed.json = 60 عنوان قديم، cat_seed_auto.json = كل عمل بيحجزه الحارس (اسم/سنة/بوستر/tmdb من TMDb) فلا حاجة لقراءة Firestore
+const seed = Object.fromEntries([...seedFile('tools/cat_seed.json'), ...seedFile('tools/cat_seed_auto.json')].map((t) => [t.id, t]));
 const idx = await get('index.json'); if (!idx || !Array.isArray(idx.titles)) { console.error('live index.json unreadable: abort, nothing written'); process.exit(1); }
 const before = JSON.stringify(idx.titles);
 const oldIds = new Set(idx.titles.map((t) => t.id));
