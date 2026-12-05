@@ -20,6 +20,7 @@ jobs:
       TMDB_KEY: ${{ secrets.TMDB_KEY }}
       BUILD_SSH_KEY: ${{ secrets.BUILD_SSH_KEY }}
       PACK_PASS: ${{ secrets.PACK_PASS }}
+      GH_FLEET: ${{ secrets.GH_FLEET }}   # قائمة الأسطول الثابتة: لما Firestore يرد 429 لازم تفضل معروفة
     steps:
       - uses: actions/checkout@v4
       - name: self-heal (code version)
