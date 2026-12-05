@@ -15,7 +15,7 @@ nv=op["response"]["name"]
 cfg=v.get("config") or {}
 # كل ملفات الفهرس تتجدد كل 60 ثانية: كانت index.json و/cat/e/ بترجع max-age=3600، والتطبيق بيجيبها من غير
 # cache-buster، فالعمل الجديد كان ممكن يتأخر ساعة قبل ما المستخدم يشوفه.
-_CAT_GLOBS=("/cat/app.json","/cat/index.json","/cat/e/**","/cat/k/**")
+_CAT_GLOBS=("/cat/app.json","/cat/index.json","/cat/e/**","/cat/k/**","/cat/m/**")
 hd=[h for h in (cfg.get("headers") or []) if h.get("glob") not in _CAT_GLOBS]
 for _g in _CAT_GLOBS:
     hd.append({"glob":_g,"headers":{"Cache-Control":"public, max-age=60, must-revalidate"}})
