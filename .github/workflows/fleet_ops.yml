@@ -1,0 +1,45 @@
+name: fleet ops
+run-name: fleet ops ${{ inputs.action }} ${{ inputs.keep }}
+# لوحة تحكم الأسطول: يعرض الطابور على كل حساب، أو يفضّي الطابور من كل حاجة مش مطابقة لـkeep
+# (عشان عمل معيّن يتقدّم). مش بيطبع أي توكن. الإلغاء بيطول الـqueued بس، مش الشغال.
+on:
+  workflow_dispatch:
+    inputs:
+      action: { description: "list | cancel", required: true, default: "list" }
+      keep: { description: "substring of displayTitle to keep (cancel everything else queued)", required: false, default: "" }
+permissions:
+  contents: read
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: ops
+        env:
+          GH_FLEET: ${{ secrets.GH_FLEET }}
+        run: |
+          set -u
+          ACT="${{ inputs.action }}"; KEEP="${{ inputs.keep }}"
+          printf '%s' "${GH_FLEET:-}" > /tmp/f.txt
+          while IFS='|' read -r fr ft; do
+            [ -n "${ft:-}" ] || continue
+            echo "::add-mask::$ft"
+            u=$(curl -s -H "Authorization: Bearer $ft" https://api.github.com/user | jq -r '.login // "?"')
+            page=1
+            while [ "$page" -le 3 ]; do
+              js=$(curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs?per_page=100&page=$page")
+              cnt=$(printf '%s' "$js" | jq -r '.workflow_runs|length')
+              printf '%s' "$js" | jq -r --arg u "$u" '.workflow_runs[]?|select(.status!="completed")|"\($u) \(.id) \(.status) \(.displayTitle // .name) \(.created_at)"'
+              [ "$cnt" -lt 100 ] && break
+              page=$((page+1))
+            done > /tmp/q_$u.txt
+            echo "=== $u: running=$(grep -c ' in_progress ' /tmp/q_$u.txt || true) queued=$(grep -c ' queued ' /tmp/q_$u.txt || true)"
+            grep ' queued ' /tmp/q_$u.txt | awk '{print "   queued:", $3, $4, $5, $6}' | head -40
+            if [ "$ACT" = cancel ] && [ -n "$KEEP" ]; then
+              c=0
+              grep ' queued ' /tmp/q_$u.txt | grep -v -- "$KEEP" | while read -r _u id _s _rest; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs/$id/cancel")
+                echo "   cancelled $id http=$code"
+              done
+            fi
+          done < /tmp/f.txt
