@@ -26,11 +26,19 @@ for (const t of idx.titles || []) {
   const inner = d._c ? open(t.id, d._c) : null;
   if (d._c && !inner) fail++;
   const m = Object.assign({}, inner || {}, d);
+  const Q = ['144', '240', '360', '480', '720'];
+  const have = Q.filter((q) => m['play' + q] && m['dl' + q]);
+  const miss = Q.filter((q) => !(m['play' + q] && m['dl' + q]));
   rows.push({ id: t.id, name: m.name || null, section: m.section || m.sec || null, type: m.type || null,
-    year: m.year || null, eps: Array.isArray(m.episodes) ? m.episodes.length : (m.episodes || null), seasons: m.seasons || null });
+    year: m.year || null, eps: Array.isArray(m.episodes) ? m.episodes.length : (m.episodes || null), seasons: m.seasons || null,
+    qualities: have, missing: miss, quality: m.quality || null, published: m.published === true });
 }
 const out = { at: new Date().toISOString(), total: rows.length, decryptFail: fail, sections: {}, rows, catadd: [] };
 for (const k of Object.keys(SEC)) out.sections[k] = rows.filter(x => x.section === k).length;
+out.qualityGaps = {};
+for (const q of ['144','240','360','480','720']) out.qualityGaps[q] = rows.filter(r => r.missing.includes(q)).length;
+out.complete = rows.filter(r => r.missing.length === 0).length;
+out.incomplete = rows.filter(r => r.missing.length > 0).length;
 // catadd release assets
 try {
   const T = process.env.GH_TOKEN;
