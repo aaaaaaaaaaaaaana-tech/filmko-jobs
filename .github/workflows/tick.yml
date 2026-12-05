@@ -29,3 +29,5 @@ jobs:
             else echo "feeder tick $i skipped (guard running: $busy)"; fi
             [ "$i" = 5 ] || sleep 60
           done
+          # استمرار مضمون: الكرون بيتأخر أو بيقف، فالدورة تعيد تشغيل نفسها بدل ما المؤشر يوقف
+          gh workflow run tick.yml -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && echo "tick chained" || echo "tick chain failed"
