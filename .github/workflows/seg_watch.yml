@@ -25,6 +25,9 @@ jobs:
       GH_RD1: ${{ secrets.GH_RD1 }}
       GH_RD2: ${{ secrets.GH_RD2 }}
       GH_FLEET_ADMIN: ${{ secrets.GH_FLEET_ADMIN }}
+      FLEET_TOKEN_MOSTAFA: ${{ secrets.FLEET_TOKEN_MOSTAFA }}
+      FLEET_TOKEN_ADELEL: ${{ secrets.FLEET_TOKEN_ADELEL }}
+      FLEET_TOKEN_FLKRUN: ${{ secrets.FLEET_TOKEN_FLKRUN }}
       ONCE: ${{ inputs.once }}
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
@@ -80,17 +83,15 @@ jobs:
           # توكن إداري (actions: write) لكل حساب: القراءة تكفي للرقابة، لكن إلغاء run محتاج كتابة.
           # من غيره الشريحة المتعلقة بتقعد للأبد ومحدش قادر ينضفها (403).
           declare -A ADMIN
+          fleet_add() { local rp="${1:-}" tk="${2:-}"; [ -n "$rp" ] && [ -n "$tk" ] || return 0
+            echo "::add-mask::$tk"; ADMIN["${rp,,}"]="$tk"
+            printf '%s\n' "${R[@]}" | grep -qixF "$rp" || { R+=("$rp"); T+=("$tk"); }; }
+          # القائمة الثابتة (tools/fleet.json) هي المصدر: فايرستور مش مصدرها، فلو قراءاته 429 الأسطول يفضل كامل.
+          while IFS='|' read -r fr ft; do fleet_add "$fr" "$ft"; done < <(node tools/fleet_rows.mjs 2>/dev/null || true)
           if [ -n "${GH_FLEET_ADMIN:-}" ]; then
-            while IFS='|' read -r ar at; do
-              [ -n "${ar:-}" ] && [ -n "${at:-}" ] || continue
-              echo "::add-mask::$at"
-              ADMIN["${ar,,}"]="$at"
-              # الأسطول لازم يبان هنا كمان: gh_fleet بيرجع صفر صفوف لما الفايرستور 429،
-              # فكانت شرائح الحسابات التانية مش داخلة الرقابة أصلًا (ومش قابلة للإلغاء)
-              if ! printf '%s\n' "${R[@]}" | grep -qixF "$ar"; then R+=("$ar"); T+=("$at"); fi
-            done <<< "$GH_FLEET_ADMIN"
-            echo "accounts: ${#R[@]} (admin rows included)"
+            while IFS='|' read -r ar at; do fleet_add "$ar" "$at"; done <<< "$GH_FLEET_ADMIN"
           fi
+          echo "accounts: ${#R[@]} repo(s), owners: $(printf "%s\n" "${R[@]}" | cut -d/ -f1 | sort -u | wc -l) (static fleet rows included)"
           cancel_run() { # repo run_id -> prints the http code so a missing permission is never silent
             local rp="$1" rid="$2" tok="${ADMIN[${1,,}]:-}"
             local c

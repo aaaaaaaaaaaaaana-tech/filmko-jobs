@@ -1,15 +1,38 @@
 // tools/gh_fleet.mjs - extra GitHub accounts from the admin app's upload tab (secrets/exttargets).
 // Prints one line per enabled github row:  owner/repo|token   (the caller masks the token before use).
 import { fsToken, fsClient, extRows, sealDec } from './fs.mjs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// القائمة الثابتة أولًا: tools/fleet.json + مفاتيح من secrets. فايرستور بقى مصدر ثانوي للتحديث بس،
+// عشان لو قراءاته وقعت (429) الأسطول ما يبقاش صفر.
+let STATIC = [];
+try {
+  STATIC = execFileSync(process.execPath, [fileURLToPath(new URL('./fleet_rows.mjs', import.meta.url))], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
+    .split('\n').map((x) => x.trim()).filter(Boolean);
+} catch (e) { console.error('fleet: static fleet failed - ' + String(e).slice(0, 60)); }
+
+const onePerOwner = (rows) => {
+  const mainOwner = String(process.env.GITHUB_REPOSITORY || '').split('/')[0].toLowerCase();
+  const owners = new Set(mainOwner ? [mainOwner] : []);
+  const out = [];
+  for (const line of rows) {
+    const o = line.split('/')[0].toLowerCase();
+    if (owners.has(o)) continue;
+    owners.add(o); out.push(line);
+  }
+  return out;
+};
 
 const sa = process.env.FIREBASE_SA, key = process.env.SEAL_KEY;
-if (!sa || !key) process.exit(0);
+if (!sa || !key) { process.stdout.write(onePerOwner(STATIC).join('\n') + (STATIC.length ? '\n' : '')); process.exit(0); }
 try {
   const { token, project } = await fsToken(sa);
   const db = fsClient(token, project);
   const doc = await db.getDoc('secrets/exttargets');
   const rows = doc ? extRows(doc, key) : [];
-  const seen = new Set(), out = [];
+  const seen = new Set(), out = [...STATIC];
+  for (const l of STATIC) seen.add(l.split('|')[0].toLowerCase());
   for (const r of rows) {
     if (String(r.provider || '').toLowerCase() !== 'github') continue;
     if (!(r.on === true || r.on === 'true')) continue;
@@ -36,17 +59,10 @@ try {
       out.push(`${repo}|${tok}`);
     }
   } catch {}
-  // one GitHub account has one runner quota: keep a single repo per owner, and none for the main repo's owner
-  const mainOwner = String(process.env.GITHUB_REPOSITORY || '').split('/')[0].toLowerCase();
-  const owners = new Set(mainOwner ? [mainOwner] : []);
-  const uniq = [];
-  for (const line of out) {
-    const o = line.split('/')[0].toLowerCase();
-    if (owners.has(o)) continue;
-    owners.add(o); uniq.push(line);
-  }
+  // one GitHub account has one runner quota: keep a single repo per owner (fleet.json order wins), none for the main owner
+  const extra = process.env.GH_FLEET ? process.env.GH_FLEET.split('\n').map(x => x.trim()).filter(Boolean) : [];
+  const uniq = onePerOwner([...out, ...extra]);
   out.length = 0; out.push(...uniq);
-  if (!out.length && process.env.GH_FLEET) out.push(...process.env.GH_FLEET.split('\n').map(x => x.trim()).filter(Boolean));
   // حساب ميت (موقوف/محذوف/التوكن اتلغي) مش أسطول: الشريحة بتتبعت له وبتفشل وبتضيّع وقت ومحدش بياخد باله.
   // فحص حقيقي وقت القراءة، وكل سطر مرفوض بيتطبع في اللوج.
   const alive = [];
@@ -68,6 +84,7 @@ try {
 } catch (e) {
   // Firestore unreadable (quota): fall back to the static fleet list from the GH_FLEET secret (owner/repo|token per line)
   const fb = (process.env.GH_FLEET || '').split('\n').map(x => x.trim()).filter(Boolean);
-  process.stdout.write(fb.join('\n') + (fb.length ? '\n' : ''));
+  const all = onePerOwner([...STATIC, ...fb]);
+  process.stdout.write(all.join('\n') + (all.length ? '\n' : ''));
   process.exit(0);
 }

@@ -1,0 +1,14 @@
+{
+  "note": "قائمة الأسطول الثابتة: الحسابات والمستودعات هنا، والمفاتيح في secrets فقط (اسم المتغير في token_env). فايرستور مصدر ثانوي للتحديث، مش مصدر للقائمة.",
+  "accounts": [
+    { "owner": "mostafaahmed-gif", "token_env": "FLEET_TOKEN_MOSTAFA", "enabled": true,
+      "repos": ["mostafaahmed-gif/filmko-slices", "mostafaahmed-gif/filmko-pipeline"] },
+    { "owner": "adelelhanafe51-design", "token_env": "FLEET_TOKEN_ADELEL", "enabled": true,
+      "repos": ["adelelhanafe51-design/filmko-slices", "adelelhanafe51-design/filmko-pipeline", "adelelhanafe51-design/filmko-videos"] },
+    { "owner": "flkrun-k7q2m", "token_env": "FLEET_TOKEN_FLKRUN", "enabled": true,
+      "repos": ["flkrun-k7q2m/filmko-slices", "flkrun-k7q2m/filmko-pipeline"] },
+    { "owner": "flkrun-p4w8x", "token_env": "FLEET_TOKEN_FLKRUN4", "enabled": false,
+      "repos": ["flkrun-p4w8x/filmko-slices"],
+      "note": "الحساب موقوف من GitHub (403 suspended) - متعطّل هنا بدل ما يفضل يستقبل شرائح" }
+  ]
+}
