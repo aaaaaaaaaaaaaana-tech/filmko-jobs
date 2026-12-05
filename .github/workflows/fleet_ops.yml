@@ -41,7 +41,7 @@ jobs:
             echo "::add-mask::$ft"
             u=$(curl -s -H "Authorization: Bearer $ft" https://api.github.com/user | jq -r '.login // "?"')
             if [ "$ACT" = enc ]; then
-              case "$u" in *"$ONLY"*) ;; *) continue ;; esac
+              case "$fr $u" in *"$ONLY"*) ;; *) continue ;; esac
               TAG="v-$VID"
               for ((i=0; i<NSEG; i++)); do
                 st=$(( i * SL )); ln=$SL; [ "$i" -eq $((NSEG-1)) ] && ln=0
