@@ -4,7 +4,7 @@
 # Counts films as the union of det-* releases, v-* releases younger than 2 h (waiting to publish), running fetch and running publish-ext runs.
 # Uses only this repo's own token (a handful of calls per pass). DRY=1 prints only.
 set -u
-REPO="${REPO:?}"; CAPF=6
+REPO="${REPO:?}"; CAPF=3
 [ -s /tmp/accts.txt ] || echo "$REPO|${GH_TOKEN:-}" > /tmp/accts.txt
 NACC=$(grep -c . /tmp/accts.txt); CAPF=$((CAPF * NACC))   # the in-flight limit grows with the number of live accounts (Adel: every runner works)
 ids="$( while IFS='|' read -r R T; do
@@ -18,7 +18,7 @@ echo "films in flight: $n ($(printf '%s' "$ids" | tr '\n' ' '))"
 # guard protection: a deep queue delays every guard's scheduled run (measured 2026-12-05: fetch fan-out held 40 runs queued,
 # ext_rescue */10 fired only every ~50 min). Hold new films while the queue is deep so guards get runners.
 q="$(gh run list -R "$REPO" -s queued -L 100 --json databaseId 2>/dev/null | jq 'length')"
-[ "${q:-0}" -ge 20 ] && { echo "queue deep ($q queued): hold new films"; exit 0; }
+[ "${q:-0}" -ge 10 ] && { echo "queue deep ($q queued): hold new films"; exit 0; }
 run="$(gh run list -R "$REPO" -w akwam.yml -L 10 --json status,displayTitle,startedAt,createdAt 2>/dev/null)"
 busy="$(printf '%s' "$run" | jq '[.[]|select(.status!="completed")]|length')"
 [ "${busy:-0}" -gt 0 ] && { echo "akwam run already active: wait"; exit 0; }
