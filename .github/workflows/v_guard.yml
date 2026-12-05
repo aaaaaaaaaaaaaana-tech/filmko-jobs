@@ -1,0 +1,45 @@
+name: v guard
+run-name: v guard
+on:
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: v-guard
+  cancel-in-progress: false
+jobs:
+  g:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: repair a v- release left empty while every slice is already done
+        run: |
+          set -u
+          gh release list --limit 200 --json tagName --jq '.[]|select(.tagName|startswith("v-"))|.tagName' > /tmp/vtags.txt || : > /tmp/vtags.txt
+          echo "v releases: $(wc -l < /tmp/vtags.txt)"
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            n=$(gh release view "$tag" --json assets --jq '.assets|length' 2>/dev/null || echo 0)
+            [ "${n:-0}" -eq 0 ] || continue
+            id="${tag#v-}"
+            created=$(gh release view "$tag" --json createdAt --jq .createdAt 2>/dev/null || echo "")
+            [ -n "$created" ] || continue
+            age=$(( $(date +%s) - $(date -d "$created" +%s) ))
+            if [ "$age" -lt 600 ]; then echo "$tag: empty but fresh (${age}s), leaving it to the running fetch"; continue; fi
+            need=$(gh release download "det-$id" -p det.json -D /tmp/dg --clobber >/dev/null 2>&1 && jq -r '.nseg // 0' /tmp/dg/det.json 2>/dev/null || echo 0)
+            done_n=$(gh release view "part-$id" --json assets --jq '[.assets[].name|select(startswith("done-"))]|length' 2>/dev/null || echo 0)
+            echo "$tag: assets=0 age=${age}s nseg=${need:-0} done=${done_n:-0}"
+            if [ "${need:-0}" -le 0 ] || [ "${done_n:-0}" -lt "${need:-0}" ]; then echo "  slices not finished, not touching it"; continue; fi
+            busy=$(gh run list -w fetch.yml -L 40 --json status,displayTitle --jq "[.[]|select(.status==\"in_progress\" or .status==\"queued\")|select(.displayTitle|contains(\"$id\"))]|length" 2>/dev/null || echo 0)
+            if [ "${busy:-0}" -gt 0 ]; then echo "  a fetch for $id is already running, skipping"; continue; fi
+            echo "  repairing: deleting the empty $tag and re-running fetch for $id"
+            gh release delete "$tag" --cleanup-tag -y >/dev/null 2>&1 || true
+            gh workflow run fetch.yml -f id="$id" && echo "  fetch dispatched for $id" || echo "  fetch dispatch failed"
+          done < /tmp/vtags.txt
+          echo "v guard done"

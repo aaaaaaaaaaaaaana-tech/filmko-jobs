@@ -121,7 +121,13 @@ jobs:
           fi
           pjstatus fetch running
           TAG="v-$VID"
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "already published"; gh release delete "det-$VID" --cleanup-tag -y >/dev/null 2>&1 || true; exit 0; fi
+          # إصلاح: إصدار v- موجود بس فاضي (0 أصل) كان بيتعامل كـ"already published" فيعلّق العمل للأبد
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            _va="$(gh release view "$TAG" --json assets -q '.assets|length' 2>/dev/null || echo 0)"
+            if [ "${_va:-0}" -gt 0 ]; then echo "already published ($_va assets)"; gh release delete "det-$VID" --cleanup-tag -y >/dev/null 2>&1 || true; exit 0; fi
+            echo "empty $TAG (0 assets): deleting it and rebuilding from the saved slices"
+            gh release delete "$TAG" --cleanup-tag -y >/dev/null 2>&1 || true
+          fi
           # استئناف بدون مصدر (Adel 5:00): كل الشرائح خلصت ومفيش لينك صالح → ندمج الشرائح المحفوظة وننشر، من غير تنزيل المصدر
           RESUMED_PLAN=0; SRC_DUR=0; H=0; W=0; QS=""
           if [ "${RESUME:-0}" = 1 ]; then
