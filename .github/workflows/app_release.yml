@@ -50,7 +50,13 @@ jobs:
             code=$(curl -sS -o /tmp/o.json -w '%{http_code}' -X PATCH -H "Authorization: Bearer $_PJS_TOK" -H "Content-Type: application/json" \
               "https://firestore.googleapis.com/v1/projects/$PR/databases/(default)/documents/config/app?$MASK" -d "$BODY")
             echo "project $PR -> $code"
-            [ "$code" = 200 ] || { echo "failed on $PR"; head -c 300 /tmp/o.json; exit 1; }
+            # 429/5xx = الكوتا: مانقفش النشر. Firestore أساسي والساكن (/cat/app.json من tools/app_cfg.json) بديل،
+            # فبنكمل ونكتب الملف محليًا وcatalog_add بينشر. أي رفض حقيقي (400/403) بيفضل يوقف.
+            case "$code" in
+              200) ;;
+              429|500|502|503|504) echo "quota/transient on $PR ($code) — continuing on the static path"; echo "$code" >> /tmp/fsq.txt ;;
+              *) echo "failed on $PR"; head -c 300 /tmp/o.json; exit 1 ;;
+            esac
           done
       - name: keep tools/app_cfg.json in sync with this release
         env:
