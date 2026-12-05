@@ -1,19 +1,19 @@
 {
- "verified_at": "2026-12-05T04:48:25.823Z",
+ "verified_at": "2026-12-05T05:46:13.605Z",
  "rule": "published = id present in live /cat/index.json OR in Firestore titles. moved.txt is a claim only.",
  "sources": {
   "moved": "ok",
-  "static": "ok:30",
+  "static": "ok:31",
   "firestore": "error:fs list titles: 429"
  },
  "counts": {
-  "moved_lines": 70,
-  "static_titles": 30,
+  "moved_lines": 72,
+  "static_titles": 31,
   "firestore_titles": 0,
-  "verified": 30,
-  "claimed_but_not_verified": 43,
+  "verified": 31,
+  "claimed_but_not_verified": 45,
   "verified_missing_from_static": 0,
-  "verified_not_in_moved": 3
+  "verified_not_in_moved": 4
  },
  "verified": [
   "ak14509016cb",
@@ -40,6 +40,7 @@
   "akc8ba1f00ba",
   "akca7feb05cf",
   "akcb8b440e8f",
+  "akceb528bd9c",
   "akd52e6597f8",
   "akd9830b9ddb",
   "akd9a34802bc",
@@ -66,6 +67,7 @@
   "ak534441cd65s01e007",
   "ak534441cd65s01e008",
   "ak534441cd65s01e009",
+  "ak54bd51f8d2s01e006",
   "ak55f497a2a5s01e004",
   "ak55f497a2a5s01e006",
   "ak57dae679b7",
@@ -90,13 +92,15 @@
   "akbb91818e76",
   "akc944581533",
   "akca6a5d3b8fs01e004",
+  "akceb528bd9cs01e005",
   "akfae46b921b"
  ],
  "verified_missing_from_static": [],
  "verified_not_in_moved": [
   "ak534441cd65",
   "ak61167214ad",
-  "ak9d752fc604"
+  "ak9d752fc604",
+  "akceb528bd9c"
  ],
  "rows": [
   {
@@ -259,6 +263,13 @@
    "in_static": true,
    "in_firestore": false,
    "verified": true
+  },
+  {
+   "id": "ak54bd51f8d2s01e006",
+   "moved": true,
+   "in_static": false,
+   "in_firestore": false,
+   "verified": false
   },
   {
    "id": "ak55f497a2a5s01e004",
@@ -560,6 +571,20 @@
    "in_static": true,
    "in_firestore": false,
    "verified": true
+  },
+  {
+   "id": "akceb528bd9c",
+   "moved": false,
+   "in_static": true,
+   "in_firestore": false,
+   "verified": true
+  },
+  {
+   "id": "akceb528bd9cs01e005",
+   "moved": true,
+   "in_static": false,
+   "in_firestore": false,
+   "verified": false
   },
   {
    "id": "akd52e6597f8",
