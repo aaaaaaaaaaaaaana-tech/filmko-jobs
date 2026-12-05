@@ -2,6 +2,7 @@
 // year, rating, section, seasons) into titles that already exist. It only FILLS what is empty or wrong: it never deletes a
 // title, never creates one, never overwrites a non-empty value, and writes an actors/<id> doc only when it does not exist yet.
 // Env: FIREBASE_SA, SEAL_KEY, TMDB_KEY.  Output has counts only.
+import fs from 'node:fs';
 import { fsToken, fsClient, sealEnc, sealDec, sv, iv } from './fs.mjs';
 const K = process.env.TMDB_KEY;
 if (!K) { console.log('no TMDB_KEY'); process.exit(0); }
@@ -36,6 +37,10 @@ async function find(name, year, tv) {
   return best && bs >= 4 ? best.id : null; // strict: a wrong match is worse than an empty field
 }
 
+const seedFile = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return []; } };
+const seed = {};
+for (const e of [...seedFile('tools/cat_seed.json'), ...seedFile('tools/cat_seed_auto.json')]) seed[e.id] = e;
+
 const { token, project } = await fsToken(process.env.FIREBASE_SA);
 const db = fsClient(token, project);
 const base = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
@@ -49,7 +54,7 @@ do {
 } while (page && docs.length < 2000);
 
 if (!docs.length) { console.log('Firestore returned 0 titles (quota 429 or empty) - nothing written'); process.exit(1); }
-let filled = 0, skipped = 0, nomatch = 0, actorsNew = 0;
+let filled = 0, skipped = 0, nomatch = 0, actorsNew = 0, noname = 0;
 const ONLY = process.argv[2] || '';
 for (const d of docs) {
   const id = d.name.split('/').pop();
@@ -58,9 +63,23 @@ for (const d of docs) {
   if (!sealed) { skipped++; continue; }
   let t; try { t = sealDec(process.env.SEAL_KEY, id, sealed); } catch { skipped++; continue; }
   const tv = t.type === 'series';
-  const need = empty(t.rd) || empty(t.releaseDate) || empty(t.poster) || empty(t.story) || empty(t.cast) || empty(t.castIds) || empty(t.genre) || empty(t.country) || empty(t.language) || empty(t.year) || !['ar_movie', 'fo_movie', 'ar_series', 'fo_series'].includes(t.section);
+  // الاسم = الـid أو فاضي = ناقص زي أي حقل تاني. من غير كده عنوان اسمه ak... كان بيعدي كإنه كامل (تشخيص مين 17:53).
+  const nameBad = empty(t.name) || String(t.name).trim() === id;
+  const need = nameBad || empty(t.rd) || empty(t.releaseDate) || empty(t.poster) || empty(t.story) || empty(t.cast) || empty(t.castIds) || empty(t.genre) || empty(t.country) || empty(t.language) || empty(t.year) || !['ar_movie', 'fo_movie', 'ar_series', 'fo_series'].includes(t.section);
   if (!need) { skipped++; continue; }
-  const tid = Number(t.tmdb) || await find(t.name, t.year, tv);
+  // اسم حقيقي من بذرة الحارس لو موجود (البذرة بتتكتب من صفحة المصدر وقت الحجز، مفيش قراءة فايرستور)
+  const sd = seed[id] || {};
+  const seedName = String(sd.name || '').trim();
+  const goodSeedName = seedName && seedName !== id ? seedName : '';
+  if (nameBad && !goodSeedName) {
+    // مفيش tmdb ومفيش اسم: الاسم لازم ييجي من صفحة المصدر. tools/akwam_id_find.py بيكرول كتالوج أكوام ويطابق
+    // بالـid (ak+sha1(norm(اسم)|سنة|نوع)[:10]) ويرجّع الاسم/السنة/الرابط — يتشغل قبل الباكفيل على العناوين دي.
+    noname++;
+    console.log('NO_NAME_SOURCE', id, '- run tools/akwam_id_find.py for this id');
+    if (!Number(t.tmdb)) continue;
+  }
+  const searchName = goodSeedName || t.name;
+  const tid = Number(t.tmdb || sd.tmdb) || await find(searchName, t.year || sd.year, tv);
   if (!tid) { nomatch++; console.log('no confident TMDb match for', id); continue; }
   const det = await T(`/${tv ? 'tv' : 'movie'}/${tid}`, { language: 'ar', append_to_response: 'credits' });
   if (!det.id) { nomatch++; continue; }
@@ -104,4 +123,4 @@ for (const d of docs) {
   filled++;
   console.log('filled', id, JSON.stringify(t.name));
 }
-console.log(`titles: ${docs.length}, filled: ${filled}, already complete/unsealed: ${skipped}, no confident match: ${nomatch}, new actor profiles: ${actorsNew}`);
+console.log(`titles: ${docs.length}, filled: ${filled}, already complete/unsealed: ${skipped}, no confident match: ${nomatch}, no name source: ${noname}, new actor profiles: ${actorsNew}`);

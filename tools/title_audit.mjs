@@ -42,7 +42,8 @@ for (const d of docs) {
   pub++;
   let t = {}; try { t = sealDec(process.env.SEAL_KEY, id, d.fields?._c?.stringValue || ''); } catch {}
   const miss = [];
-  if (!String(t.name || '').trim()) miss.push('name');
+  // الاسم = الـid (ak...) ناقص زي الفاضي بالظبط: البوابة كانت بتعديه والحارس بعدها بيخفيه (تشخيص مين 17:53)
+  if (!String(t.name || '').trim() || String(t.name).trim() === id) miss.push('name');
   const pst = await posterOk(t.poster);
   if (pst !== 'ok') miss.push('poster');
   if (pst !== 'ok') console.log('POSTER', id, JSON.stringify(t.name || ''), pst, String(t.poster || '').slice(0, 60));
