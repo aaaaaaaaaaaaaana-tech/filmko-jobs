@@ -39,7 +39,7 @@ jobs:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
       TMDB_KEY: ${{ secrets.TMDB_KEY }}
-      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       GH_RD1: ${{ secrets.GH_RD1 }}
       GH_RD2: ${{ secrets.GH_RD2 }}
@@ -72,13 +72,13 @@ jobs:
       - name: re-trigger at once (no cap, no idle wait)
         if: success() && env.GUARD_SECS != '' && env.GUARD_SECS > 120
         env:
-          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: gh workflow run akwam.yml -R "$GITHUB_REPOSITORY" -f mode="${{ inputs.mode || 'auto' }}"
       - name: commit the TMDb seed (names without Firestore reads)
         if: always()
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -u
           [ -f tools/cat_seed_auto.json ] || [ -f tools/akwam_state.json ] || exit 0
