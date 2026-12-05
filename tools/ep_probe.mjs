@@ -1,33 +1,23 @@
-// tools/ep_probe.mjs - read-only probe: config/akwam + series docs + their episodes
-import { fsToken, sealDec } from './fs.mjs';
-const { token, project } = await fsToken(process.env.FIREBASE_SA);
-const H = { Authorization: `Bearer ${token}` };
-const base = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
-const get = async (u) => { const r = await fetch(u, { headers: H }); const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch { j = { parseError: t.slice(0, 200) }; } if (!r.ok) console.log('HTTP ' + r.status + ' ' + t.slice(0, 300)); return j; };
-const cfg = await get(`${base}/config/akwam`);
-const cf = cfg.fields || {};
-const plain = Object.fromEntries(Object.entries(cf).map(([k, v]) => [k, v.stringValue ?? v.booleanValue ?? v.integerValue ?? null]));
-console.log('CFG ' + JSON.stringify(plain));
-let tok = '', all = [];
-for (let i = 0; i < 10; i++) {
-  const r = await get(`${base}/titles?pageSize=300${tok ? '&pageToken=' + tok : ''}`);
-  all.push(...(r.documents || []));
-  tok = r.nextPageToken || ''; if (!tok) break;
-}
-console.log('PROJECT ' + project); console.log('TITLES total=' + all.length);
-for (const d of all) {
-  const id = d.name.split('/').pop();
-  let t = {}; try { t = sealDec(process.env.SEAL_KEY, id, d.fields._c.stringValue); } catch (e) { t = { err: 'seal' }; }
-  const pub = d.fields?.published?.booleanValue === true;
-  console.log(`T ${id} pub=${pub} type=${t.type || '?'} sec=${t.section || '?'} name=${JSON.stringify(t.name || '')} year=${t.year || ''} seasons=${JSON.stringify(t.seasons || '')} tmdb=${t.tmdb || ''}`);
-  if (String(t.type) === 'series' || /series/.test(String(t.section))) {
-    const er = await get(`${base}/titles/${id}/episodes?pageSize=300`);
-    const eps = (er.documents || []).map((e) => {
-      const eid = e.name.split('/').pop();
-      const links = Object.keys(e.fields || {}).filter((k) => /^(play|dl)\d+$/.test(k));
-      let p = {}; try { p = sealDec(process.env.SEAL_KEY, eid, e.fields._c.stringValue); } catch {}
-      return `${eid} s${p.season || '?'}e${p.number || '?'} links=${links.length}`;
-    });
-    console.log(`  EPS ${id} n=${eps.length} :: ${eps.join(' | ')}`);
+// tools/ep_probe.mjs - read-only: which Arabic series (section 29) have complete TMDb data
+const K = process.env.TMDB_KEY;
+const names = ["طريق العودة","عنبر الموت","بيض وكحل","حب أسود","بيت بابا","عالم افتراضي","الفندق الملعون","ليل خرمس","احلى نصيب","الحاج طاهر","ضلع ثالث","أجونس 404","جزيرة الضباب","شلة منتجة","ليل البنفسج","الميراج","دافنينه سوا","الدم الواحد","بهو الست لميا","طالع نازل","الهدف","النفس المطمئنة","سيدو وحورية","خمسين خمسين"];
+const norm = (s) => (s || "").normalize("NFKD").replace(/[\u064B-\u0652\u0640]/g, "").toLowerCase().replace(/[^0-9a-z\u0621-\u064A]+/g, " ").trim();
+const tm = async (p, q) => (await (await fetch(`https://api.themoviedb.org/3${p}?api_key=${K}&${new URLSearchParams(q)}`)).json());
+for (const name of names) {
+  let best = null, bs = -1;
+  for (const lg of ["ar", "en-US"]) {
+    const d = await tm("/search/tv", { language: lg, query: name });
+    for (const h of (d.results || []).slice(0, 8)) {
+      const nm = h.name || "", on = h.original_name || "", hy = (h.first_air_date || "").slice(0, 4);
+      let sc = 0;
+      if (norm(name) === norm(nm) || norm(name) === norm(on)) sc += 5;
+      else if (norm(name) && (norm(nm).includes(norm(name)) || norm(on).includes(norm(name)))) sc += 2;
+      sc += Math.min(1, (h.popularity || 0) / 50);
+      if (sc > bs) { best = { id: h.id, nm, on, hy, sc }; bs = sc; }
+    }
+    if (best && bs >= 5) break;
   }
+  if (!best || bs < 2) { console.log(`NO ${name}`); continue; }
+  const f = await tm(`/tv/${best.id}`, { language: "ar" });
+  console.log(`${f.poster_path && f.name ? "OK " : "PARTIAL "}${name} -> id=${best.id} name=${JSON.stringify(f.name || best.nm)} year=${(f.first_air_date || best.hy || "").slice(0, 4)} poster=${f.poster_path ? "yes" : "no"} seasons=${f.number_of_seasons || 0} eps=${f.number_of_episodes || 0}`);
 }

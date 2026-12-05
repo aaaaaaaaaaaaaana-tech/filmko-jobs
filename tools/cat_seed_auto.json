@@ -1,1 +1,24 @@
-[{"id":"akf3c181964b","name":"akf3c181964b","year":"","type":"movie","section":"ar_movie","tmdb":0,"poster":"","story":""}]
+[
+{
+"id": "akf3c181964b",
+"name": "akf3c181964b",
+"year": "",
+"type": "movie",
+"section": "ar_movie",
+"tmdb": 0,
+"poster": "",
+"story": ""
+},
+{
+"id": "ak63b951d04d",
+"name": "النفس المطمئنة",
+"year": "2026",
+"type": "series",
+"section": "ar_series",
+"tmdb": 311853,
+"poster": "https://image.tmdb.org/t/p/w500/ThhNhFCIFsYrOtJ2jXkb1ulOd0.jpg",
+"story": "بعد عودته إلى الوطن، يجد طلال نفسه منجرفًا في رحلة نفسية مظلمة، تتلاشى فيها الحدود الفاصلة بين الشعور بالذنب والرغبة ونزعاته المقلقة. ومع عودة المشاعر الدفينة المرتبطة بحب قديم إلى السطح، تزداد قوة الظلام الكامن بداخله. ويُجبر طلال على مواجهة سؤال مرعب: هل يستطيع التحرر من ماضيه، أم أنه سيبتلعه بالكامل؟",
+"page": "https://akwam.ss/series/5912",
+"src": "as"
+}
+]
