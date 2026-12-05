@@ -26,6 +26,7 @@ jobs:
           . tools/selfheal.sh
           selfheal_start app_release.yml
       - name: write config/app
+        continue-on-error: true   # كوتا الفايرستور ممكن ترد 429؛ ملفات cfg في المستودع لازم تتحرك برضه
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           P2: ${{ inputs.project2 }}
@@ -85,6 +86,15 @@ jobs:
           else
             gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/tools/release_cfg.json" -f message="release ${{ inputs.latestCode }}: release_cfg" -f content="$(printf '%s' "$RCFG" | base64 -w0)" -f sha="$RCUR" >/dev/null && echo "release_cfg updated"
           fi
+      - name: verify the repo cfg files carry this release
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
+          set -eu
+          A=$(gh api "repos/$GITHUB_REPOSITORY/contents/tools/app_cfg.json" --jq .content | base64 -d | jq -r '.cfg.latestCode')
+          B=$(gh api "repos/$GITHUB_REPOSITORY/contents/tools/release_cfg.json" --jq .content | base64 -d | jq -r '.latestCode')
+          echo "app_cfg latestCode=$A release_cfg latestCode=$B expected=${{ inputs.latestCode }}"
+          [ "$A" = "${{ inputs.latestCode }}" ] && [ "$B" = "${{ inputs.latestCode }}" ] || { echo "cfg files did not move"; exit 1; }
       - name: self-heal (retry on latest main)
         if: failure()
         env:
