@@ -29,6 +29,22 @@ jobs:
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
     steps:
       - uses: actions/checkout@v5
+      - name: cancel fetch runs stuck past 25 minutes
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
+          set -u
+          now=$(date -u +%s)
+          curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/fetch.yml/runs?status=in_progress&per_page=100" \
+          | jq -r '.workflow_runs[] | "\(.id) \(.run_started_at)"' | while read -r id ts; do
+              [ -n "$id" ] || continue
+              start=$(date -u -d "$ts" +%s 2>/dev/null || echo "$now")
+              age=$(( (now - start) / 60 ))
+              if [ "$age" -ge 25 ]; then
+                code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel")
+                echo "cancelled stuck fetch $id (${age} min, http $code)"
+              fi
+            done
       - name: watch
         run: |
           set +e

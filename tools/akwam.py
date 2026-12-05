@@ -654,7 +654,7 @@ def dispatch(item_id, url, referer="", doc_path=""):
     trepo, ttok = _pick()
     # سقف التشغيلات المتزامنة: الـfetch الطويل كان بياخد كل الـslots فالشرائح عمرها ما بتلاقي مكان،
     # والترميز وقف 78 دقيقة (آخر encode-seg 04:29). فوق السقف العمل بيستنى الدورة الجاية بدل ما يزاحم.
-    cap = int(os.environ.get("FETCH_CAP", "6"))
+    cap = int(os.environ.get("FETCH_CAP", "2"))   # خُفّض لـ2 لحد ما الترميز يرجع يشتغل
     inflight = sum(v for v in _LOAD.values())
     if inflight >= cap:
         log("    = fetch cap: %d in flight (cap %d) - %s waits for the next cycle" % (inflight, cap, item_id))
