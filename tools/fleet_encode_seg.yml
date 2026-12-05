@@ -160,8 +160,9 @@ jobs:
           echo "T_SEG_DONE $(date -u +%H:%M:%S)"
           case "$SRC" in http*) ;; *) rm -f "$SRC" ;; esac
           TAG="part-$VID"
-          for q in $QUALS; do gh release upload "$TAG" "work/seg-$q-$IDX.mp4" -R "$HR" --clobber & done
+          # الرفع المتوازي كان بيعمل wait أبدي لما gh واحدة تقف، فالشرائح كانت ترفع الخمس جودات وتقعد للأبد من غير done-
+          for q in $QUALS; do ( timeout 300 gh release upload "$TAG" "work/seg-$q-$IDX.mp4" -R "$HR" --clobber ) & done
           wait
           printf 'ok\n' > "work/done-$IDX.txt"
-          gh release upload "$TAG" "work/done-$IDX.txt" -R "$HR" --clobber
+          timeout 120 gh release upload "$TAG" "work/done-$IDX.txt" -R "$HR" --clobber || echo "done upload failed for idx=$IDX"
           echo uploaded
