@@ -192,7 +192,7 @@ jobs:
               # failover for slices that have no live run (or a hung one)
               RUNS=""
               for i in "${!R[@]}"; do
-                RUNS+="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json databaseId,displayTitle,status,createdAt,startedAt -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|"\(.displayTitle|split(" ")|last) \(.status) \((if ((.startedAt//"")=="") then .createdAt else .startedAt end)|fromdateiso8601) \(.databaseId) '"$i"'"' 2>/dev/null || true)"$'\n'
+                RUNS+="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json databaseId,displayTitle,status,createdAt,startedAt -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|"\(.displayTitle|split(" ")|last) \(.status) \((if ((.startedAt//"")=="") then .createdAt else .startedAt end)|fromdateiso8601) \(.databaseId) '"$i"' \(.conclusion//"")"' 2>/dev/null || true)"$'\n'
               done
               for ((si=0; si<nseg; si++)); do
                 printf '%s\n' "$have" | grep -qx "done-$si.txt" && continue
@@ -215,12 +215,28 @@ jobs:
                 fi
                 if [ "$ACTIVE" -ge "$SEGCAP" ]; then continue; fi
                 # least-loaded account
-                best=-1; bl=999999
-                for i in "${!R[@]}"; do
-                  [ "${REM[$i]:-0}" -lt 150 ] && continue   # توكن قرب يخلص: ما نزودش عليه
-                  n="${LOAD[$i]:-0}"
-                  [ "$n" -lt "$bl" ] && { bl=$n; best=$i; }
-                done
+                # Adel 16:20: مفيش شرائح على المستودع الرئيسي طالما فيه حساب أسطول متاح،
+                # والحساب اللي فشل عليه آخر run للشريحة (download failed) مايتعادش عليها الأول
+                badacc=" $(printf '%s\n' "$RUNS" | awk -v k="$si" 'NF && $1==k && $6=="failure" {print $5}' | sort -u | tr '\n' ' ') "
+                pick_acc() {
+                  best=-1; bl=999999
+                  for i in "${!R[@]}"; do
+                    [ "${REM[$i]:-0}" -lt 150 ] && continue
+                    [ "$i" = 0 ] && [ "${#R[@]}" -ge 2 ] && continue
+                    case "$badacc" in *" $i "*) continue ;; esac
+                    n="${LOAD[$i]:-0}"
+                    [ "$n" -lt "$bl" ] && { bl=$n; best=$i; }
+                  done
+                }
+                pick_acc
+                if [ "$best" -lt 0 ]; then
+                  # كل حسابات الأسطول جربت وفشلت: نرجع للأقل حمل (وبرضه مش الرئيسي)
+                  for i in "${!R[@]}"; do
+                    [ "${REM[$i]:-0}" -lt 150 ] && continue
+                    [ "$i" = 0 ] && [ "${#R[@]}" -ge 2 ] && continue
+                    n="${LOAD[$i]:-0}"; [ "$n" -lt "$bl" ] && { bl=$n; best=$i; }
+                  done
+                fi
                 [ "$best" -ge 0 ] || { echo "no account with API quota left: waiting"; sleep 60; continue; }
                 len="$sl"; [ "$si" -eq $((nseg-1)) ] && len=0
                 sa=(-f id="$vid" -f tag="$TAG" -f idx="$si" -f start="$((si*sl))" -f len="$len" -f qualities="$segq" -f bitrate1080="$sbr")
