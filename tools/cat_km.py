@@ -33,6 +33,25 @@ for tid in ids:
             k_new += 1
         else:
             b = None
+    if not b:
+        # مسلسل: العنوان مالوش k باسمه، بس حلقاته ليها k — بناخد أول حلقة عندها خريطة مرايا
+        e = get(f"{BASE}/cat/e/{tid}.json")
+        if e and e.lstrip()[:1] == b"{":
+            try:
+                d = json.loads(e)
+            except Exception:
+                d = {}
+            for ep in d.get("eps") or []:
+                for kk, vv in ep.items():
+                    if isinstance(vv, str) and vv.startswith("flk://"):
+                        wid = vv.split("flk://", 1)[1].split("/", 1)[0]
+                        kb = get(f"{BASE}/cat/k/{wid}.json")
+                        if kb and kb.lstrip()[:1] == b"{":
+                            b = kb
+                            print(f"title {tid} k from episode {wid}")
+                            break
+                if b:
+                    break
     if b:
         k_ok += 1
         open(f"{CAT}/m/{tid}.json", "wb").write(b)
