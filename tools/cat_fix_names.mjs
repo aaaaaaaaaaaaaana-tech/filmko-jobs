@@ -25,7 +25,10 @@ async function tmdbFill(name, isSeries) {
   } catch { return {}; }
 }
 
-const idx = await get('index.json');
+// read the index this same run just built (catalog_add.mjs wrote it); only fall back to the live one.
+// Reading live here overwrote the fresh index and dropped the work added in this very cycle.
+let idx = null;
+try { idx = JSON.parse(fs.readFileSync('work/cat/index.json', 'utf8')); console.log('index source: this run build'); } catch { idx = await get('index.json'); console.log('index source: live'); }
 if (!idx || !Array.isArray(idx.titles)) { console.log('index.json unreadable: nothing to fix'); process.exit(0); }
 const out = [];
 let fixed = 0, looked = 0;
