@@ -20,6 +20,7 @@ jobs:
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      GH_FLEET_ADMIN: ${{ secrets.GH_FLEET_ADMIN }}
       BUILD_SSH_KEY: ${{ secrets.BUILD_SSH_KEY }}
       PACK_PASS: ${{ secrets.PACK_PASS }}
       KS_B64: ${{ secrets.KS_B64 }}

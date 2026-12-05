@@ -13,6 +13,7 @@ jobs:
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      GH_FLEET_ADMIN: ${{ secrets.GH_FLEET_ADMIN }}
     steps:
       - uses: actions/checkout@v4
       - name: check

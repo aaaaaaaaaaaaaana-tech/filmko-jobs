@@ -59,6 +59,7 @@ jobs:
       DOC_PATH_IN: ${{ inputs.doc_path }}
       ITEM_ID: ${{ inputs.item_id }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      GH_FLEET_ADMIN: ${{ secrets.GH_FLEET_ADMIN }}
       SOURCES: ${{ inputs.sources }}
       REFERER: ${{ inputs.referer }}
       RESUME: ${{ inputs.resume }}

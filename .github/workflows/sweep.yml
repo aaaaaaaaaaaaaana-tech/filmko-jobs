@@ -22,6 +22,7 @@ jobs:
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      GH_FLEET_ADMIN: ${{ secrets.GH_FLEET_ADMIN }}
       GH_MAIN_TOKEN: ${{ secrets.SWEEP_TOKEN || github.token }}
       MAIN_REPO: ${{ github.repository }}
       MANUAL: ${{ inputs.manual }}

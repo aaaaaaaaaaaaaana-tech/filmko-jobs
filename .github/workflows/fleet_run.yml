@@ -22,6 +22,7 @@ jobs:
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      GH_FLEET_ADMIN: ${{ secrets.GH_FLEET_ADMIN }}
       OWNER: ${{ inputs.owner }}
       WF: ${{ inputs.workflow }}
       FORCE: ${{ inputs.force }}
