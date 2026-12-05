@@ -1,6 +1,8 @@
 name: backup to telegram
 run-name: backup to telegram (encrypted content copy + restore check)
 on:
+  schedule:
+    - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       file: { description: "path in aaaaaaaaaaaaaana-tech/filmko-backup-4", default: "backups/content-20261204160526.enc" }

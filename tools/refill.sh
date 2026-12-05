@@ -15,6 +15,10 @@ ids="$( while IFS='|' read -r R T; do
 n="$(printf '%s\n' "$ids" | grep -c . || true)"
 echo "films in flight: $n ($(printf '%s' "$ids" | tr '\n' ' '))"
 [ "$n" -ge "$CAPF" ] && { echo "full"; exit 0; }
+# guard protection: a deep queue delays every guard's scheduled run (measured 2026-12-05: fetch fan-out held 40 runs queued,
+# ext_rescue */10 fired only every ~50 min). Hold new films while the queue is deep so guards get runners.
+q="$(gh run list -R "$REPO" -s queued -L 100 --json databaseId 2>/dev/null | jq 'length')"
+[ "${q:-0}" -ge 20 ] && { echo "queue deep ($q queued): hold new films"; exit 0; }
 run="$(gh run list -R "$REPO" -w akwam.yml -L 10 --json status,displayTitle,startedAt,createdAt 2>/dev/null)"
 busy="$(printf '%s' "$run" | jq '[.[]|select(.status!="completed")]|length')"
 [ "${busy:-0}" -gt 0 ] && { echo "akwam run already active: wait"; exit 0; }
