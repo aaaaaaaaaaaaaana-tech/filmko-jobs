@@ -37,3 +37,13 @@ index 6011e85..ae263f5 100644
          val pool = sorted.filter { it.poster.isNotBlank() && it.id !in excluded }
          val per = SECTIONS.map { it.first }.filter { it !in hidden && it !in sliderHide }
              .map { s -> pool.filter { it.section == s }.take(perSec) }
+diff --git a/app/src/main/java/com/filmko/app/Models.kt b/app/src/main/java/com/filmko/app/Models.kt
+--- a/app/src/main/java/com/filmko/app/Models.kt
++++ b/app/src/main/java/com/filmko/app/Models.kt
+@@ -142,5 +142,5 @@
+ fun Title.releaseKey(): String {
+     val y = releaseYear()
+     val d = rd.trim()
+-    return if (d.length >= 10 && d.take(4).toIntOrNull() == y) d.take(10) else String.format(java.util.Locale.US, "%04d-01-01", y)
++    return if (d.length >= 10) d.take(10) else String.format(java.util.Locale.US, "%04d-01-01", y)
+ }
