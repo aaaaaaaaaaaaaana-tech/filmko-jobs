@@ -20,6 +20,11 @@ for t in titles:
     if eps:
         keep.append(t); continue
     hidden.append(tid)
+if hidden or (os.path.exists(f"{CAT}/hidden_no_k.json")):
+    if not hidden:
+        # مفيش عنوان مخفي دلوقتي: نفضّي القائمة عشان مايفضلش فيها اسم قديم اتصلّح
+        json.dump({"hidden": [], "at": int(__import__("time").time() * 1000)}, open(f"{CAT}/hidden_no_k.json", "w"))
+        print("guard_k: hidden_no_k cleared")
 if hidden:
     idx["titles"] = keep
     slides = idx.get("slides") or []
