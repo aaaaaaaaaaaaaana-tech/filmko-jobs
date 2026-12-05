@@ -40,6 +40,12 @@ jobs:
             [ -n "${ft:-}" ] || continue
             echo "::add-mask::$ft"
             u=$(curl -s -H "Authorization: Bearer $ft" https://api.github.com/user | jq -r '.login // "?"')
+            if [ "$ACT" = hist ]; then
+              case "$fr $u" in *"$ONLY"*) ;; *) continue ;; esac
+              curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs?per_page=60" \
+              | jq -r --arg v "$VID" '.workflow_runs[]?|select((.displayTitle//"")|contains($v))|"\(.displayTitle) \(.status)/\(.conclusion // "-") created=\(.created_at)"' | head -12
+              continue
+            fi
             if [ "$ACT" = done ]; then
               case "$fr $u" in *"$ONLY"*) ;; *) continue ;; esac
               js=$(curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/releases/tags/part-$VID")
