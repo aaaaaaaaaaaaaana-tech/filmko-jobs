@@ -35,6 +35,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: cat-build, path: work/cat, if-no-files-found: ignore }
+      - name: write /cat/e/<titleId>.json from the catadd records
+        run: node tools/cat_episodes_add.mjs
       - name: write /cat/app.json from config/app (every deploy carries the live release values)
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
