@@ -170,6 +170,18 @@ jobs:
               [ -n "$dtag" ] || continue
               vid="${dtag#det-}"; TAG="v-$vid"
               if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already published: dropping $dtag"; gh release delete "$dtag" --cleanup-tag -y >/dev/null 2>&1 || true; continue; fi
+              # أمر 17:02: أي فيلم عليه det- ومفيش شريحة حية ولا أي done- وعمره أكثر من ساعة = علامة معلقة تتشال
+              # (بنحافظ على قاعدة عادل: ممنوع مسح علامة وفيلم لسه بيتعمل — الشرط هنا إن مفيش نبض حي ولا شريحة خلصت)
+              if [ $(( now - dts )) -gt 3600 ]; then
+                _hb="$(for i in "${!R[@]}"; do ghx "$i" release view "part-$vid" -R "${R[$i]}" --json assets -q '.assets[]|select(.name|startswith("hb-"))|"\(.name) \(.updatedAt)"' 2>/dev/null; done)"
+                _live="$(printf '%s\n' "$_hb" | awk -v cut="$(date -u -d '-8 min' +%Y-%m-%dT%H:%M:%SZ)" 'NF==2 && $2>cut' | wc -l)"
+                _dn="$(for i in "${!R[@]}"; do ghx "$i" release view "part-$vid" -R "${R[$i]}" --json assets -q '.assets[]|select(.name|startswith("done-"))|.name' 2>/dev/null; done | grep -c . || true)"
+                case "$_live$_dn" in *[!0-9]*) _live=0; _dn=0 ;; esac
+                if [ "${_live:-0}" -eq 0 ] && [ "${_dn:-0}" -eq 0 ]; then
+                  echo "$dtag older than 1h with no live slice and no done file: dropping the mark"
+                  gh release delete "$dtag" --cleanup-tag -y >/dev/null 2>&1 || true; continue
+                fi
+              fi
               if [ $(( now - dts )) -gt 14400 ]; then
                 # Adel 16:00: ممنوع مسح العلامة وفيلم لسه بيتعمل — نتحقق إن مفيش شريحة شغالة قبل الحذف
                 _lv="$(gh run list -w encode_seg.yml -L 100 --json status,displayTitle -q "[.[]|select(.status!=\"completed\")|select(.displayTitle|contains(\"$vid\"))]|length" 2>/dev/null || echo 0)"
