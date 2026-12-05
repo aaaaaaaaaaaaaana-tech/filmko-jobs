@@ -471,6 +471,26 @@ async function health(env) {
 async function setBackupState(env, o) {
   try { await env.STATE.put("backup_state", JSON.stringify(o)); } catch (e) {}
 }
+async function dispatchWf(env, wf, inputs) {
+  const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${wf}/dispatches`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json", "Content-Type": "application/json" },
+    body: JSON.stringify({ ref: "main", inputs: inputs || {} }),
+  });
+  return r.status;
+}
+async function guardBusy(env) {
+  // الـfeeder ما يزاحمش تشغيلة guard شغالة: نقرا آخر 8 تشغيلات لـakwam ونشوف فيه واحدة مش منتهية
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/akwam.yml/runs?per_page=8`, {
+      headers: { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" },
+    });
+    if (!r.ok) return true; // مش قادر أتأكد: ما نبعتش (الأمان أولاً)
+    const j = await r.json();
+    return (j.workflow_runs || []).some((x) => x.status !== "completed");
+  } catch (e) { return true; }
+}
+
 async function needBackup(env) {
   const h = { Authorization: "Bearer " + env.GH_TOKEN, "User-Agent": "filmko-cron", Accept: "application/vnd.github+json" };
   const r = await fetch(`https://api.github.com/repos/${REPO}/actions/runs?status=success&per_page=10`, { headers: h });
@@ -533,6 +553,9 @@ async function backupFresh(env) {
 export default {
   async scheduled(ev, env) {
     if (ev.cron === "* * * * *") {
+      // الفهرس كل دقيقة + الـfeeder (أمر عادل 5:50): الوركر هو المصدر الأساسي، والـtick احتياطي
+      try { await dispatchWf(env, "catalog_add.yml", { deploy: "true" }); } catch (e) {}
+      try { if (!(await guardBusy(env))) await dispatchWf(env, "akwam.yml", { mode: "auto" }); } catch (e) {}
       const s = await health(env);
       const prev = await env.STATE.get("health");
       const j = JSON.stringify({ main: s.main, alt: s.alt });
