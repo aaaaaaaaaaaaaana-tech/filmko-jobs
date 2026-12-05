@@ -57,6 +57,21 @@ jobs:
           idle=0; end=$(( $(date +%s) + 3300 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             DETS="$(gh release list -L 100 --json tagName,createdAt -q '.[]|select(.tagName|startswith("det-"))|"\(.tagName) \(.createdAt|fromdateiso8601)"' 2>/dev/null | sort -k2 -nr | head -16 || true)"
+            # رتّب الأفلام بالأكثر إنجازاً أولاً (أقرب فيلم للاكتمال يتغذى قبل أي فيلم جديد)
+            if [ -n "$DETS" ]; then
+              _sorted=""
+              while read -r _t _ts; do
+                [ -n "$_t" ] || continue
+                _v="${_t#det-}"; _d=0
+                for _i in "${!R[@]}"; do
+                  _c="$(ghx "$_i" release view "part-$_v" -R "${R[$_i]}" --json assets -q '[.assets[]|select(.name|startswith("done-"))]|length' 2>/dev/null || echo 0)"
+                  case "$_c" in ''|*[!0-9]*) _c=0 ;; esac
+                  _d=$(( _d + _c ))
+                done
+                _sorted+="$((1000 - _d)) $_t $_ts"$'\n'
+              done <<< "$DETS"
+              DETS="$(printf '%s' "$_sorted" | sort -n | awk '{print $2" "$3}')"
+            fi
             if [ -z "$DETS" ]; then idle=$((idle+1)); [ "$idle" -ge 3 ] && break; sleep 20; continue; fi
             idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
             # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
