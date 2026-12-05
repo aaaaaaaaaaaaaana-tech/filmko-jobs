@@ -7,8 +7,6 @@ on:
       title_id: { required: false, default: "" }
       work_id: { required: false, default: "" }
       appcfg: { required: false, default: "" }
-  schedule:
-    - cron: "7,27,47 * * * *"
 permissions:
   contents: read
 concurrency:
