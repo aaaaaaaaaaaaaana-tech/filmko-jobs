@@ -249,9 +249,18 @@ case "$mask" in *published*) fspatch "$TARGET_DOC?updateMask.fieldPaths=createdA
 # title-level TMDb marker (pg-<titleId>): created only after the title was verified complete straight from the TMDb API
 # (tools/offline_gate.sh), so the gate does not depend on Firestore reads while they answer 429.
 PG_TITLE=""; gh release view "pg-$PARENT_TITLE" -R "aaaaaaaaaaaaaana-tech/filmko-jobs" >/dev/null 2>&1 && PG_TITLE=1 && echo "series TMDb gate already verified from TMDb (pg-$PARENT_TITLE): no Firestore read needed"
-if [ -z "$PG_TITLE" ] && [ -n "${DOC_PATH:-}" ] && command -v node >/dev/null 2>&1 && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ] && ! node "$SCRIPT_DIR"/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1; then
-  node "$SCRIPT_DIR"/backfill_titles.mjs "$PARENT_TITLE" 2>&1 | tail -6 || true
-  if ! node "$SCRIPT_DIR"/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1; then echo "GATE REJECT: series $PARENT_TITLE stays hidden, incomplete TMDb data: $(grep -o 'miss=.*' /tmp/gate.log | head -1)"; DOC_PATH_GATED=1; fi
+if [ -z "$PG_TITLE" ] && [ -n "${DOC_PATH:-}" ] && command -v node >/dev/null 2>&1 && [ -n "${FIREBASE_SA:-}" ] && [ -n "${SEAL_KEY:-}" ]; then
+  # exit 4 = the title doc could not be READ (429/5xx): unknown, not incomplete. A quota outage must never be
+  # reported as a quality rejection - that is what kept every new series out of /cat today (ak54bd51f8d2, akca6a5d3b8f).
+  gc=0; node "$SCRIPT_DIR"/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1 || gc=$?
+  if [ "$gc" = 4 ]; then
+    echo "GATE UNREADABLE: Firestore read for titles/$PARENT_TITLE is $(grep -o 'read=[0-9]*' /tmp/gate.log | head -1) - publishing without the TMDb check; no name is invented (catalog_add lists the title only when its metadata is known)"
+  elif [ "$gc" != 0 ]; then
+    node "$SCRIPT_DIR"/backfill_titles.mjs "$PARENT_TITLE" 2>&1 | tail -6 || true
+    gc=0; node "$SCRIPT_DIR"/title_audit.mjs --gate "$PARENT_TITLE" >/tmp/gate.log 2>&1 || gc=$?
+    if [ "$gc" = 4 ]; then echo "GATE UNREADABLE: Firestore read still $(grep -o 'read=[0-9]*' /tmp/gate.log | head -1) after backfill - publishing without the TMDb check"
+    elif [ "$gc" != 0 ]; then echo "GATE REJECT: series $PARENT_TITLE stays hidden, incomplete TMDb data: $(grep -o 'miss=.*' /tmp/gate.log | head -1)"; DOC_PATH_GATED=1; fi
+  fi
 fi
 if [ -n "${DOC_PATH:-}" ] && [ -z "${DOC_PATH_GATED:-}" ]; then
   fspatch "titles/$PARENT_TITLE?updateMask.fieldPaths=published" '{"fields":{"published":{"booleanValue":true}}}' \
@@ -328,35 +337,14 @@ echo "vkeys/$ID verified: k decodes to 32 bytes"
 
 echo "Firestore updated: $TARGET_DOC vkeys/$ID vmirrors/$ID"
 
-# ---- catadd record: the static catalog's ONLY input, written here from this job's own data.
-# Publishing must never depend on a Firestore read: catalog_add.yml downloads catadd-*.json and
-# rebuilds /cat/index.json + /cat/e/ + /cat/k/ from them, so a 429 can no longer stop a finished
-# work from reaching the app. (عادل: الفهرس الثابت لازم يتحدّث بدون Firestore)
-if [ "${DRY_RUN:-0}" != "1" ]; then
-  catadd_kind="movie"; printf '%s' "$TARGET_DOC" | grep -q '/episodes/' && catadd_kind="series"
-  catadd_json="$(jq -n --arg id "$ID" --arg doc "$TARGET_DOC" --arg title "$PARENT_TITLE" \
-    --argjson ts "$(date +%s)" --argjson fields "$fields" \
-    --argjson vm "$(cat mirrors_merged.json)" --arg k "$KFIN" \
-    --arg nm "${NAME:-}" --arg kind "$catadd_kind" '
-      {id:$id, doc:$doc, title:$title, ts:$ts, fields:$fields, vm:$vm, k:$k}
-      + (if $nm != "" then {tseed:{id:$title, type:$kind,
-            section:(if $kind == "series" then "ar_series" else "ar_movie" end),
-            name:$nm, poster:"", year:""}} else {} end)')"
-  printf '%s' "$catadd_json" > "catadd-$ID.json"
-  gh release view catadd -R "$REPO" >/dev/null 2>&1 || gh release create catadd -R "$REPO" -t catadd -n "static catalog records (published works, no Firestore)" >/dev/null 2>&1 || true
-  if gh release upload catadd "catadd-$ID.json" -R "$REPO" --clobber >/dev/null 2>&1; then
-    echo "catadd-$ID.json uploaded: static catalog input written with no Firestore read"
-  else
-    echo "WARN: catadd-$ID.json upload failed - /cat/ will not list $ID until it is uploaded"
-  fi
-fi
-
 # ---- static catalog feed (no Firestore): hand the finished work to catalog_add.yml ----
 catadd_need=0; catadd_ok=0
 if [ "${DRY_RUN:-1}" != 1 ] && [ -n "${KFIN:-}" ] && { [ -n "${DOC_PATH:-}" ] && [ -z "${DOC_PATH_GATED:-}" ] || case "$mask" in *published*) true;; *) false;; esac; }; then
   catadd_need=1
-  jq -n --arg id "$ID" --arg doc "$TARGET_DOC" --arg title "$PARENT_TITLE" --argjson fields "$fields" --slurpfile vm mirrors_merged.json --arg k "$KFIN" --argjson ts "$(date +%s)" \
-    '{id:$id,doc:$doc,title:$title,fields:$fields,vm:$vm[0],k:$k,ts:$ts}' > "catadd-$ID.json" \
+  catadd_kind="movie"; printf '%s' "$TARGET_DOC" | grep -q '/episodes/' && catadd_kind="series"
+  jq -n --arg id "$ID" --arg doc "$TARGET_DOC" --arg title "$PARENT_TITLE" --argjson fields "$fields" --slurpfile vm mirrors_merged.json --arg k "$KFIN" --argjson ts "$(date +%s)" --arg nm "${NAME:-}" --arg kind "$catadd_kind" \
+    '{id:$id,doc:$doc,title:$title,fields:$fields,vm:$vm[0],k:$k,ts:$ts}
+     + (if $nm != "" then {tseed:{id:$title,type:$kind,section:(if $kind == "series" then "ar_series" else "ar_movie" end),name:$nm,poster:"",year:""}} else {} end)' > "catadd-$ID.json" \
   && { gh release view catadd -R "$REPO" >/dev/null 2>&1 || gh release create catadd -R "$REPO" -t catadd -n "static catalog feed" --prerelease >/dev/null 2>&1 || true; } \
   && for i in 1 2 3; do gh release upload catadd "catadd-$ID.json" -R "$REPO" --clobber >/dev/null 2>&1 && { catadd_ok=1; echo "catadd-$ID.json uploaded (static catalog feed)"; gh workflow run catalog_add.yml -R "$REPO" >/dev/null 2>&1 || true; break; }; sleep 5; done \
   || echo "WARN: catalog feed for $ID not uploaded"

@@ -28,7 +28,7 @@ const base = `https://firestore.googleapis.com/v1/projects/${project}/databases/
 const H = { Authorization: `Bearer ${token}` };
 const GATE = process.argv[2] === '--gate' ? process.argv[3] : '';
 let page = '', docs = [];
-if (GATE) { const r = await fetch(`${base}/titles/${GATE}`, { headers: H }); if (r.ok) docs = [await r.json()]; else { console.log('GATE REJECT', GATE, 'title doc missing'); process.exit(3); } }
+if (GATE) { const r = await fetch(`${base}/titles/${GATE}`, { headers: H }); if (r.ok) docs = [await r.json()]; else if (r.status === 429 || r.status >= 500) { console.log('GATE UNREADABLE', GATE, 'read=' + r.status); process.exit(4); } else { console.log('GATE REJECT', GATE, 'title doc missing'); process.exit(3); } }
 else do {
   const r = await fetch(`${base}/titles?pageSize=100${page ? '&pageToken=' + page : ''}`, { headers: H });
   const j = r.ok ? await r.json() : {}; docs = docs.concat(j.documents || []); page = j.nextPageToken || '';
