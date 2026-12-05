@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      GH_TOKEN: ${{ github.token }}
       ID: ${{ inputs.id }}
       TITLE_ID: ${{ inputs.title_id }}
       DOC_PATH: ${{ inputs.doc_path }}
