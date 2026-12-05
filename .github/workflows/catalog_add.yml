@@ -37,6 +37,10 @@ jobs:
         with: { name: cat-build, path: work/cat, if-no-files-found: ignore }
       - name: write /cat/e/<titleId>.json from the catadd records
         run: node tools/cat_episodes_add.mjs
+      - name: repair placeholder names (name = the id) from the guard seed + TMDb, no Firestore
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+        run: node tools/cat_fix_names.mjs
       - name: write /cat/app.json from config/app (every deploy carries the live release values)
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}

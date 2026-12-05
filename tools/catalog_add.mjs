@@ -25,7 +25,8 @@ for (const a of adds) {
   if (!(oldk && oldk.vm && oldk.vk)) { put(`k/${a.id}.json`, { vm: a.vm, vk: { k: a.k, at: a.ts * 1000 } }); nk++; }
   // ممنوع النشر يقف بسبب غياب البذرة (أمر عادل 4:21): لو مفيش بذرة ولا tseed،
   // نضيف العمل بمعرّفه كاسم مؤقت لحد ما الاسم الحقيقي يرجع من Firestore ويُصحح.
-  const s = seed[tid] || a.tseed || { id: tid, type: 'movie', section: 'ar_movie', name: tid, poster: '', year: '', story: '' };
+  // no seed: infer the kind from the doc path so a series is never filed as a movie
+  const s = seed[tid] || a.tseed || { id: tid, type: (isEp ? 'series' : 'movie'), section: (isEp ? 'ar_series' : 'ar_movie'), name: tid, poster: '', year: '', story: '' };
   if (isEp) {
     const epId = a.doc.split('/').pop();
     const ef = epFiles[tid] || (epFiles[tid] = (await get(`e/${tid}.json`)) || { eps: [] });
