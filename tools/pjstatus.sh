@@ -18,7 +18,7 @@ _pjs_token() {
   printf '%s' "$sa_key" > /tmp/.pjs_key.pem
   sig="$(printf '%s.%s' "$hdr" "$pay" | openssl dgst -sha256 -sign /tmp/.pjs_key.pem 2>/dev/null | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
   shred -u /tmp/.pjs_key.pem 2>/dev/null || rm -f /tmp/.pjs_key.pem
-  _PJS_TOK="$(curl -sf -X POST https://oauth2.googleapis.com/token \
+  _PJS_TOK="$(curl -sf --connect-timeout 8 --max-time 20 -X POST https://oauth2.googleapis.com/token \
     -d "grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=$hdr.$pay.$sig" | jq -r .access_token 2>/dev/null)"
   _PJS_TOK_AT="$(date +%s)"
   [ -n "$_PJS_TOK" ] && [ "$_PJS_TOK" != "null" ]
@@ -43,7 +43,7 @@ pjstatus() { # stage state [reason] [reasonAr]
   [ -n "${DOC_PATH:-}" ] && mask="$mask&updateMask.fieldPaths=docPath"
   [ -n "${COMMIT:-}" ] && mask="$mask&updateMask.fieldPaths=commit"
   [ -n "${SRC:-}" ] && mask="$mask&updateMask.fieldPaths=src"
-  curl -sf -X PATCH \
+  curl -sf --connect-timeout 8 --max-time 25 -X PATCH \
     "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/pjstatus/$id?$mask" \
     -H "Authorization: Bearer $_PJS_TOK" -H 'Content-Type: application/json' \
     -d "{\"fields\":$fields}" >/dev/null 2>&1 \
@@ -51,7 +51,7 @@ pjstatus() { # stage state [reason] [reasonAr]
   # terminal states: update the queue job + chat (needs tools/job_done.mjs; skipped when absent)
   if { [ "$stage" = done ] && [ "$state" = ok ]; } || [ "$state" = failed ]; then
     if [ -f "$GITHUB_WORKSPACE/tools/job_done.mjs" ]; then
-      FIREBASE_SA="$FIREBASE_SA" node "$GITHUB_WORKSPACE/tools/job_done.mjs" "$id" >/dev/null 2>&1 || true
+      FIREBASE_SA="$FIREBASE_SA" timeout 45 node "$GITHUB_WORKSPACE/tools/job_done.mjs" "$id" >/dev/null 2>&1 || true
     fi
   fi
   return 0
