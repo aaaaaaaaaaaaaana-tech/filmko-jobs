@@ -143,7 +143,7 @@ jobs:
                 # least-loaded account
                 best=0; bl=999999
                 for i in "${!R[@]}"; do
-                  [ "$i" = 0 ] && [ "${#R[@]}" -ge 3 ] && continue
+                  # (كان هنا استثناء للفهرس 0 بحجة إنه المستودع الرئيسي — لكن R أصلاً مستثني منه MAIN، فكان بيمنع mostafa دايماً)
                   n="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac
                   [ "$n" -lt "$bl" ] && { bl=$n; best=$i; }
                 done
@@ -152,7 +152,14 @@ jobs:
                 if [ -n "$url" ]; then sa+=(-f url="$url"); elif [ -n "$job" ]; then sa+=(-f job_id="$job" -f item_id="${item:-$vid}"); fi
                 [ -n "$srcs" ] && sa+=(-f sources="$srcs"); [ -n "$ref" ] && sa+=(-f referer="$ref")
                 TRY[$vid-$si]=$(( ${TRY[$vid-$si]:-0} + 1 )); LASTD[$vid-$si]=$now
-                if ghx "$best" workflow run encode_seg.yml -R "${R[$best]}" "${sa[@]}" >/dev/null 2>&1; then ACTIVE=$((ACTIVE+1)); echo "slice $si of $TAG dispatched on #$best (try ${TRY[$vid-$si]}, active $ACTIVE/$SEGCAP)"; fi
+                okd=0
+                for ((bi=0; bi<${#R[@]}; bi++)); do
+                  bi2=$(( (best + bi) % ${#R[@]} ))
+                  if ghx "$bi2" workflow run encode_seg.yml -R "${R[$bi2]}" "${sa[@]}" >/dev/null 2>&1; then
+                    ACTIVE=$((ACTIVE+1)); okd=1; echo "slice $si of $TAG dispatched on #$bi2 (try ${TRY[$vid-$si]}, active $ACTIVE/$SEGCAP)"; break
+                  fi
+                done
+                [ "$okd" = 1 ] || echo "slice $si of $TAG: dispatch failed on every account"
               done
               echo "$TAG: $nd/$nseg slices done"
             done <<< "$DETS"
