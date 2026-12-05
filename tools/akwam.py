@@ -787,6 +787,35 @@ def _norm_t(t):
     return re.sub(r"[^\w]+", "", (t or "").lower())
 
 
+def src_poster(url):
+    """بوستر العمل من صفحة المصدر نفسها (og:image) — بديل لما العمل مش موجود على TMDb."""
+    try:
+        h = get(url)
+        if not h:
+            return ""
+        m = re.search(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"', h, re.I)
+        if m:
+            return m.group(1).strip()
+        m = re.search(r'<img[^>]+class="[^"]*poster[^"]*"[^>]+src="([^"]+)"', h, re.I)
+        return m.group(1).strip() if m else ""
+    except Exception:
+        return ""
+
+
+def src_meta(info, sec=""):
+    """بيانات العمل من صفحة المصدر (اسم + سنة + بوستر) لما TMDb مالوش نتيجة."""
+    name = (info.get("title") or "").strip()
+    if not name:
+        return {}
+    kind = info.get("kind") or "series"
+    year = str(info.get("year") or "")[:4]
+    return {"name": name, "year": year, "releaseDate": year, "rd": year,
+            "poster": src_poster(info.get("url") or ""), "story": "", "rating": "",
+            "genre": "", "country": "", "language": "العربية", "cast": "", "castIds": [],
+            "tmdb": 0, "seasons": 0, "srcMeta": True,
+            "section": {"am": "ar_movie", "fm": "fo_movie", "as": "ar_series", "fs": "fo_series"}.get(sec, "")}
+
+
 def tmdb_meta(title, year, kind, tid=None):
     """بيانات TMDb للعمل. tid = اللي ادمن أكّده بالكارت (دقيق). غير كده بنختار أحسن نتيجة بالاسم والسنة."""
     if not TMDB:
@@ -1141,7 +1170,11 @@ def take_series(info, sec):
         item_id = cat_find(info["title"], info["year"], info["kind"], int((meta or {}).get("tmdb") or 0))
         how = "static" if item_id else ""
     if not item_id and not (meta and meta.get("tmdb") and meta.get("poster") and meta.get("name")):
-        log("   ! TMDb ناقص لـ", info["title"], "- المسلسل مش هيتنشر لحد ما بياناته تكمل (بوستر+اسم+سنة+نوع)، هنحاول في التشغيلة الجاية")
+        meta = src_meta(info, sec) or meta
+        if meta and meta.get("name"):
+            log("   = TMDb مفيش نتيجة — بيانات من صفحة المصدر (noTmdb):", info["title"], "| بوستر:", bool(meta.get("poster")))
+        else:
+            log("   ! المصدر كمان مارجّعش اسم لـ", info["title"], "- هيتراجع في التشغيلة الجاية")
         applog("wait-tmdb-ak" + cat_key(info["title"], info["year"], info["kind"])[:10], "مسلسل مستني بيانات TMDb كاملة قبل النشر - %s" % info["title"])
         return "none"
     k = cat_key(info["title"], info["year"], info["kind"])
@@ -1224,7 +1257,7 @@ def take_series(info, sec):
         n_new += 1
         time.sleep(1)
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
-                            "src": sec, "page": info["url"], "eps": len(eps), "tmdb": int(meta.get("tmdb") or 0) if meta else 0, "noTmdb": not meta,
+                            "src": sec, "page": info["url"], "eps": len(eps), "tmdb": int(meta.get("tmdb") or 0) if meta else 0, "noTmdb": (not meta) or bool(meta.get("srcMeta")),
                             "at": int(time.time() * 1000), "state": "queued"}, merge=False)
     log("   + مسلسل:", info["title"], "— على المصدر", len(eps), "حلقة، موجودة عندنا", have, "، ناقصة وهتتنزل", n_new)
     return "new" if n_new else "dup"
@@ -1288,10 +1321,13 @@ def take(info, sec):
         return "dup"
     meta = tmdb_meta(info["title"], info["year"], info["kind"], tid=(NAME_TID if PRIO and NAME_TID else None))
     if RO[0] and not (meta and meta.get("tmdb") and meta.get("poster") and meta.get("name") and (meta.get("year") or info.get("year"))):
-        log("   ! بوابة TMDb: بيانات ناقصة لـ", info["title"], "— مش هيتاخد دلوقتي (هيتجرّب في دورة تانية)")
-        fs_del("catalog/" + k)
-        fs_unclaim(k)
-        return "none"
+        meta = src_meta(info, sec) or meta
+        if not (meta and meta.get("name") and (meta.get("year") or info.get("year"))):
+            log("   ! المصدر مارجّعش بيانات كافية لـ", info["title"], "— مش هيتاخد دلوقتي (هيتجرّب في دورة تانية)")
+            fs_del("catalog/" + k)
+            fs_unclaim(k)
+            return "none"
+        log("   = بيانات من صفحة المصدر (noTmdb):", info["title"], "| بوستر:", bool(meta.get("poster")))
     if not meta:
         log("   ! TMDb ما رجّعش بيانات لـ", info["title"], "- هيتنشر بالاسم بس")
         applog("nodata-" + item_id, "نُشر بدون بيانات TMDb - %s" % info["title"])
@@ -1304,7 +1340,7 @@ def take(info, sec):
     if RO[0]:
         pregate(item_id)
     fs_set("catalog/" + k, {"title": info["title"], "year": info["year"], "kind": info["kind"],
-                            "src": sec, "link": link, "page": best["page"], "size": size, "noTmdb": not meta,
+                            "src": sec, "link": link, "page": best["page"], "size": size, "noTmdb": (not meta) or bool(meta.get("srcMeta")),
                             "at": int(time.time() * 1000), "state": "queued"})
     if spath and ident:
         fs_set(spath, {"src": src, "ident": ident, "titleId": item_id,
