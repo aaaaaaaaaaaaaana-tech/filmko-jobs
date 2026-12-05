@@ -1,0 +1,26 @@
+name: fleet load
+run-name: fleet load
+# يعرض حالة كل حساب في الأسطول: مين شغال، كام وظيفة مستنية، وآخر نتيجة — من غير ما يطبع أي توكن.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  l:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: load
+        env:
+          GH_FLEET: ${{ secrets.GH_FLEET }}
+        run: |
+          set -u
+          printf '%s' "${GH_FLEET:-}" > /tmp/f.txt
+          echo "rows: $(grep -c . /tmp/f.txt || true)"
+          while IFS='|' read -r fr ft; do
+            [ -n "${ft:-}" ] || continue
+            echo "::add-mask::$ft"
+            u=$(curl -s -H "Authorization: Bearer $ft" https://api.github.com/user | jq -r '.login // "?"')
+            st=$(curl -s -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/runs?per_page=60")
+            echo "repo=$fr login=$u $(printf '%s' "$st" | jq -r '[.workflow_runs[]?|select(.status!="completed")|.status]|group_by(.)|map("\(.[0])=\(length)")|join(",")') last=$(printf '%s' "$st" | jq -r '[.workflow_runs[]?|select(.status=="completed")][0]|"\(.name)/\(.conclusion)@\(.updated_at)"')"
+          done < /tmp/f.txt
