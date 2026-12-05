@@ -556,13 +556,33 @@ jobs:
               rm -rf work/segs
               # لو مسار الشرائح فشل: نلغي أي شريحة لسه شغالة قبل ما نمسح release الشرائح،
               # وإلا الشريحة بتفضل تحاول ترفع 5 مرات على release متمسوح وتفشل = دقائق مكن ضايعة.
+              # Adel 16:00: ممنوع مسح إصدار الشرائح المؤقت وفيه شريحة لسه بتشتغل — الشريحة بتخلص ترميز بعد ~18 دقيقة
+              # وبعدها كل رفع يرجع 404 لأن الإصدار اتمسح = شغل ضايع وحلقة بتعلق (حصل مع ak8b414a0f9es01e001 و ak14a2cd960ds01e001).
+              slice_live_runs() {
+                for i in "${LIVE[@]}"; do
+                  ghx "$i" run list -R "${FLEET_R[$i]}" -L 100 --json status,displayTitle,databaseId \
+                    -q "[.[]|select(.displayTitle|contains(\"$VID\"))|select(.status!=\"completed\")|.databaseId]" 2>/dev/null || true
+                done | sort -u
+              }
               if [ "$segok" != 1 ]; then
-                for rid in $(printf '%s\n' "${RUNS:-}" | awk 'NF && $2!="completed" {print $4}' | sort -u); do
+                # إلغاء كل شريحة حية (مش بس اللي في RUNS) قبل أي مسح
+                for rid in $(slice_live_runs); do
                   for i in "${LIVE[@]}"; do ghx "$i" run cancel "$rid" -R "${FLEET_R[$i]}" >/dev/null 2>&1 || true; done
-                  echo "cancelled leftover slice run $rid (slice path abandoned)"
+                  echo "cancelled live slice run $rid (slice path abandoned)"
+                done
+                for _try in 1 2 3 4 5 6 7 8; do
+                  _live_n=$(slice_live_runs | wc -l)
+                  [ "${_live_n:-0}" -eq 0 ] && break
+                  echo "waiting for $_live_n slice run(s) to stop before deleting $TAGP (try $_try)"
+                  sleep 15
                 done
               fi
-              for i in "${LIVE[@]}"; do ghx "$i" release delete "$TAGP" -R "${FLEET_R[$i]}" --cleanup-tag -y >/dev/null 2>&1 || true; done
+              _live_n=$(slice_live_runs | wc -l)
+              if [ "${_live_n:-0}" -eq 0 ]; then
+                for i in "${LIVE[@]}"; do ghx "$i" release delete "$TAGP" -R "${FLEET_R[$i]}" --cleanup-tag -y >/dev/null 2>&1 || true; done
+              else
+                echo "kept $TAGP: $_live_n slice run(s) still alive (never delete a release under a running upload)"
+              fi
               echo "slices per account: $(for si in "${!SLICE_ACC[@]}"; do echo "${FLEET_R[${LIVE[${SLICE_ACC[$si]}]}]}"; done | sort | uniq -c | tr '\n' ' ')"
               if [ "$segok" != 1 ]; then
                 echo "segment path failed, falling back to the single-runner path"; for q in $SEGQ; do rm -f "work/$VID-$q.mp4"; done
