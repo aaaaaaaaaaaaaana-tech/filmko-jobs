@@ -35,14 +35,21 @@ jobs:
         run: |
           set -u
           now=$(date -u +%s)
+          # الفيلم الطويل بياخد أكتر من 25 دقيقة بشكل طبيعي (شرائح + دمج). بنلغي فقط لو مفيش شريحة شغالة له،
+          # أو لو عدّى 90 دقيقة. قبل كده كان بيقطع أي فيلم طويل قبل ما ينشر.
+          ACTIVE_SEG="$(curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/encode_seg.yml/runs?status=in_progress&per_page=100" | jq -r '.workflow_runs[]?|.display_title' 2>/dev/null || true)"
           curl -s -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/fetch.yml/runs?status=in_progress&per_page=100" \
-          | jq -r '.workflow_runs[] | "\(.id) \(.run_started_at)"' | while read -r id ts; do
+          | jq -r '.workflow_runs[] | "\(.id)\t\(.run_started_at)\t\(.display_title)"' | while IFS="$(printf '\t')" read -r id ts title; do
               [ -n "$id" ] || continue
               start=$(date -u -d "$ts" +%s 2>/dev/null || echo "$now")
               age=$(( (now - start) / 60 ))
-              if [ "$age" -ge 25 ]; then
+              vid="${title#fetch }"
+              busy=0; printf '%s\n' "$ACTIVE_SEG" | grep -q -- "$vid" && busy=1
+              if { [ "$age" -ge 25 ] && [ "$busy" = 0 ]; } || [ "$age" -ge 90 ]; then
                 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$id/cancel")
-                echo "cancelled stuck fetch $id (${age} min, http $code)"
+                echo "cancelled stuck fetch $id ($vid, ${age} min, busy=$busy, http $code)"
+              else
+                echo "keep fetch $id ($vid, ${age} min, busy=$busy)"
               fi
             done
       - name: watch
