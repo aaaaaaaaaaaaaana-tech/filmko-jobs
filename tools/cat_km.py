@@ -73,6 +73,14 @@ if missing:
 # (حصل فعلاً: ak9ffc10589cs01e001 بقى k=200 وm=404 الساعة 14:19).
 ep_ids = set()
 edir = f"{CAT}/e"
+def _wids(d):
+    out = set()
+    for ep in (d or {}).get("eps") or []:
+        for _kk, vv in ep.items():
+            if isinstance(vv, str) and vv.startswith("flk://"):
+                out.add(vv.split("flk://", 1)[1].split("/", 1)[0])
+    return out
+seen_e = set()
 if os.path.isdir(edir):
     for f in os.listdir(edir):
         if not f.endswith(".json"):
@@ -81,10 +89,20 @@ if os.path.isdir(edir):
             d = json.load(open(os.path.join(edir, f)))
         except Exception:
             continue
-        for ep in d.get("eps") or []:
-            for _kk, vv in ep.items():
-                if isinstance(vv, str) and vv.startswith("flk://"):
-                    ep_ids.add(vv.split("flk://", 1)[1].split("/", 1)[0])
+        seen_e.add(f[:-5])
+        ep_ids |= _wids(d)
+# ملفات e في work/cat بتتبني من سجلات catadd بس (وممكن تكون اتقلمت)، فالحلقات القديمة بتختفي
+# والـdeploy بيشيل k/m بتاعها. لازم نقرا اللايف كمان لكل عنوان في الفهرس.
+for tid in ids:
+    if tid in seen_e:
+        continue
+    b = get(f"{BASE}/cat/e/{tid}.json")
+    if not b:
+        continue
+    try:
+        ep_ids |= _wids(json.loads(b))
+    except Exception:
+        pass
 ep_ok = ep_skip = 0
 for wid in sorted(ep_ids):
     kp = f"{CAT}/k/{wid}.json"
