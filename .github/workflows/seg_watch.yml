@@ -134,9 +134,9 @@ jobs:
             if [ -z "$DETS" ]; then idle=$((idle+1)); [ "$idle" -ge 3 ] && break; sleep 20; continue; fi
             idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
             # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
-            ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=()
+            ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ); CUT12=$(date -u -d '-12 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=()
             for i in "${!R[@]}"; do
-              o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,conclusion,updatedAt -q '[ (map(select(.status!="completed"))|length), (map(select(.status=="completed" and .conclusion=="failure" and .updatedAt>"'"$CUT"'"))|length), (map(select(.conclusion=="success" and .updatedAt>"'"$CUT"'"))|length) ]|@tsv' 2>/dev/null || true)"
+              o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,conclusion,updatedAt,startedAt,createdAt -q '[ (map(select(.status!="completed" and (((.startedAt//.createdAt)//"") > "'"$CUT12"'")))|length), (map(select(.status=="completed" and .conclusion=="failure" and .updatedAt>"'"$CUT"'"))|length), (map(select(.conclusion=="success" and .updatedAt>"'"$CUT"'"))|length) ]|@tsv' 2>/dev/null || true)"
               set -- $o; a="${1:-0}"; f="${2:-0}"; k="${3:-0}"; case "$a$f$k" in *[!0-9]*) a=0; f=0; k=0 ;; esac
               ACTIVE=$((ACTIVE+a)); FAILS=$((FAILS+f)); OKS=$((OKS+k))
               LOAD[$i]=$a   # حمل كل حساب مرة واحدة في الدورة (بدل استعلام لكل شريحة = 96×4 طلب كل دورة)
