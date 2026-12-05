@@ -23,8 +23,11 @@ jobs:
       - name: add every GH_EXTRA account as slice worker and rebuild GH_FLEET
         run: |
           set -u
-          for t in "$A" "$B" "$C" "$D"; do [ -n "$t" ] && echo "::add-mask::$t"; done
-          printf '%s\n' "$X" | while read -r t; do [ -n "$t" ] && echo "::add-mask::$t"; done
+          # bash -e: القائمة [ -n ] && echo بترجع 1 لما التوكن فاضي فبتوقف السكربت كله قبل أي سطر —
+          # فبنستخدم || true في كل حارس، والتوكن الفاضي بيتخطى بهدوء.
+          for t in "$A" "$B" "$C" "$D"; do [ -z "$t" ] || echo "::add-mask::$t"; done
+          printf '%s\n' "$X" | while read -r t; do [ -z "$t" ] || echo "::add-mask::$t"; done
+          [ -n "${A:-}" ] || { echo "GH_PAT missing"; exit 1; }
           b64="$(base64 -w0 tools/fleet_encode_seg.yml)"
           printf 'mostafaahmed-gif/filmko-slices|%s\nadelelhanafe51-design/filmko-slices|%s\n' "$C" "$B" > /tmp/fleet.txt
           # الحساب الرابع ممكن يكون موقوف من GitHub: gh api user بيرجع 403 وbash -e بيوقف السكربت كله قبل أي حساب تاني
