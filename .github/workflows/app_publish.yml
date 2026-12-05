@@ -31,8 +31,8 @@ jobs:
           ssh-keyscan -H github.com >> ~/.ssh/known_hosts 2>/dev/null
           git clone --depth 1 --branch "${{ inputs.ref }}" git@github.com:adelelhanafe51-design/filmko-source.git src
           cd src && git log -1 --format='base %h %s'
-          git apply --whitespace=nowarn "$GITHUB_WORKSPACE/tools/${{ inputs.patch }}"
-          echo "patch applied"; git status --short | head -20
+          if [ -n "${{ inputs.patch }}" ]; then git apply --whitespace=nowarn "$GITHUB_WORKSPACE/tools/${{ inputs.patch }}" && echo "patch applied"; else echo "no patch: the branch carries the change"; fi
+          git status --short | head -20
           grep -n 'versionCode\|versionName' app/build.gradle.kts
           grep -n 'hmPer' app/src/main/java/com/filmko/app/HeroSlider.kt
       - uses: actions/setup-java@v4
