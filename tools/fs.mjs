@@ -27,11 +27,46 @@ export async function fsToken(saJson) {
   return { token: j.access_token, project: sa.project_id };
 }
 
+// ---------- daily Firestore read budget ----------
+// Every read that goes through fsClient is counted against a hard daily cap, so a runaway
+// path can never burn the project quota again. The counter is a small JSON file shared by
+// every workflow through the checkout (default tools/fs_budget.json, override FS_BUDGET_FILE);
+// the cap is FS_READ_CAP (default 5000 reads/day). When the cap is reached reads throw
+// FS_BUDGET_EXCEEDED and callers must fall back to the static catalog.
+import fs from 'node:fs';
+const budgetPath = () => process.env.FS_BUDGET_FILE || new URL('./fs_budget.json', import.meta.url).pathname;
+const budgetCap = () => Number(process.env.FS_READ_CAP || 5000);
+const budgetDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: process.env.FS_BUDGET_TZ || 'Africa/Cairo' }).format(new Date());
+export function fsBudgetState() {
+  const f = budgetPath();
+  let s = { day: budgetDay(), reads: 0 };
+  try {
+    const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (j.day === s.day) s = { day: j.day, reads: Number(j.reads) || 0 };
+  } catch { /* first read of the day */ }
+  return { ...s, cap: budgetCap(), file: f };
+}
+export function fsBudgetTick(n = 1) {
+  const s = fsBudgetState();
+  const next = s.reads + n;
+  if (next > s.cap && process.env.FS_BUDGET_FORCE !== '1') {
+    const e = new Error(`fs read budget exhausted: ${s.reads}/${s.cap} reads for ${s.day} - use the static catalog (FS_BUDGET_FORCE=1 overrides)`);
+    e.code = 'FS_BUDGET_EXCEEDED';
+    throw e;
+  }
+  try {
+    fs.writeFileSync(s.file + '.tmp', JSON.stringify({ day: s.day, reads: next, cap: s.cap, updated: new Date().toISOString() }));
+    fs.renameSync(s.file + '.tmp', s.file);
+  } catch { /* read-only checkout: the in-process cap still holds */ }
+  return next;
+}
+
 export function fsClient(token, project) {
   const base = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
   const H = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   return {
     async getDoc(path) {
+      fsBudgetTick(1);
       const r = await fetch(`${base}/${path}`, { headers: H });
       if (r.status === 404) return null;
       if (!r.ok) throw new Error(`fs get ${path}: ${r.status}`);
@@ -60,6 +95,7 @@ export function fsClient(token, project) {
       return true;
     },
     async listDocs(collPath, pageSize = 100) {
+      fsBudgetTick(pageSize);
       const r = await fetch(`${base}/${collPath}?pageSize=${pageSize}`, { headers: H });
       if (r.status === 404) return [];
       if (!r.ok) throw new Error(`fs list ${collPath}: ${r.status}`);

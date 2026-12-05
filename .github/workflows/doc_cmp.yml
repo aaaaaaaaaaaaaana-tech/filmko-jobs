@@ -17,3 +17,12 @@ jobs:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           SEAL_KEY: ${{ secrets.SEAL_KEY }}
         run: node tools/doc_cmp.mjs ${{ inputs.ids }}
+      - name: save read counter
+        if: always()
+        run: |
+          if [ -f tools/fs_budget.json ]; then
+            git config user.name filmko-bot; git config user.email bot@filmko.local
+            git add tools/fs_budget.json && git commit -m "fs budget $(date -u +%H:%M)" -q || true
+            git pull --no-rebase -q || true
+            git push -q || true
+          fi
