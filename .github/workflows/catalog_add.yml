@@ -4,6 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       deploy: { description: "deploy to Hosting", required: false, default: "true" }
+      peek:
+        description: "title ids (comma) to print name/type/section from the static index (no Firestore)"
+        required: false
+        default: ""
       e_repair:
         description: "title ids (comma) whose /cat/e must be rebuilt from the existing k files, no Firestore"
         required: false
@@ -41,6 +45,11 @@ jobs:
         with: { name: cat-build, path: work/cat, if-no-files-found: ignore }
       - name: write /cat/e/<titleId>.json from the catadd records
         run: node tools/cat_episodes_add.mjs
+      - name: peek titles (name/type/section from the static index, no Firestore)
+        if: ${{ inputs.peek != '' }}
+        env:
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+        run: node tools/cat_peek.mjs $(printf '%s' "${{ inputs.peek }}" | tr ',' ' ')
       - name: rebuild /cat/e for named titles from the k files we already hold (no Firestore)
         if: ${{ inputs.e_repair != '' }}
         run: python3 tools/cat_e_from_k.py $(printf '%s' "${{ inputs.e_repair }}" | tr ',' ' ')
