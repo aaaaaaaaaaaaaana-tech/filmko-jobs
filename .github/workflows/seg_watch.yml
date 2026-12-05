@@ -115,7 +115,7 @@ jobs:
           declare -A TRY LASTD RES
           idle=0; end=$(( $(date +%s) + 540 ))   # Adel 16:05: الدورة 9 دقايق مش 55 — أي عطل مايستناش ساعة
           while [ "$(date +%s)" -lt "$end" ]; do
-            DETS="$(gh release list -L 100 --json tagName,createdAt -q '.[]|select(.tagName|startswith("det-"))|"\(.tagName) \(.createdAt|fromdateiso8601)"' 2>/dev/null | sort -k2 -nr | head -16 || true)"
+            DETS="$(gh release list -L 400 --json tagName,createdAt -q '.[]|select(.tagName|startswith("det-"))|"\(.tagName) \(.createdAt|fromdateiso8601)"' 2>/dev/null | sort -k2 -nr | head -24 || true)"
             # رتّب الأفلام بالأكثر إنجازاً أولاً (أقرب فيلم للاكتمال يتغذى قبل أي فيلم جديد)
             if [ -n "$DETS" ]; then
               _sorted=""
@@ -133,35 +133,14 @@ jobs:
             fi
             if [ -z "$DETS" ]; then idle=$((idle+1)); [ "$idle" -ge 3 ] && break; sleep 20; continue; fi
             idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
-            # Adel 17:05: فيلمين بالتوازي كحد أقصى، كل واحد كل شرائحه، والسقف 3 شرائح لكل حساب
-            FOCUSES=" "; _live_all=""
-            for i in "${!R[@]}"; do
-              _o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,displayTitle -q '[.[]|select(.status!="completed")|.displayTitle|sub("^encode-seg ";"")|sub(" [0-9]+$";"")]|group_by(.)|map({v:.[0],n:length})|.[]|"\(.n) \(.v)"' 2>/dev/null || true)"
-              _live_all+="$_o"$'\n'
-            done
-            # 1) اللي عنده شرائح شغالة دلوقتي بيكمّل الأول (بحد أقصى 2)
-            while read -r _n _v; do
-              [ -n "${_v:-}" ] || continue
-              _v="${_v#v-}"
-              case "$FOCUSES" in *" $_v "*) continue ;; esac
-              [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 2 ] && break
-              FOCUSES+="$_v "
-            done <<< "$(printf '%s' "$_live_all" | awk 'NF{print $1" "$2}' | sort -k1 -nr)"
-            # 2) لو أقل من 2، نكمل من الطابور (الأقرب للخلاص الأول)
-            while read -r _t _ts; do
-              [ -n "${_t:-}" ] || continue
-              _v="${_t#det-}"
-              case "$FOCUSES" in *" $_v "*) continue ;; esac
-              [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 2 ] && break
-              FOCUSES+="$_v "
-            done <<< "$DETS"
-            echo "focus films:${FOCUSES}"
             # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
+            : > /tmp/livefilms
             ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ); CUT12=$(date -u -d '-12 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=()
             for i in "${!R[@]}"; do
               # ACTIVE = كل شرائح لسه شغالة فعلاً (in_progress/queued) مش اللي بدأت في آخر 12 دقيقة بس
-              o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,conclusion,updatedAt,startedAt,createdAt -q '[ (map(select(.status!="completed"))|length), (map(select(.status=="completed" and .conclusion=="failure" and .updatedAt>"'"$CUT"'"))|length), (map(select(.conclusion=="success" and .updatedAt>"'"$CUT"'"))|length) ]|@tsv' 2>/dev/null || true)"
+              o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,conclusion,updatedAt,startedAt,createdAt -q '[ (map(select(.status!="completed"))|length), (map(select(.status=="completed" and .conclusion=="failure" and .updatedAt>"'"$CUT"'"))|length), (map(select(.conclusion=="success" and .updatedAt>"'"$CUT"'"))|length), (map(select(.status!="completed")|(.displayTitle//"")|select(.!="")|sub("^encode-seg ";"")|sub(" [0-9]+$";"")|sub("^v-";""))|group_by(.)|map("\(length):\(.[0])")|join(",")) ]|@tsv' 2>/dev/null || true)"
               set -- $o; a="${1:-0}"; f="${2:-0}"; k="${3:-0}"; case "$a$f$k" in *[!0-9]*) a=0; f=0; k=0 ;; esac
+              for _t in $(printf '%s' "${4:-}" | tr ',' ' '); do case "$_t" in *:*) printf '%s\n' "$_t" >> /tmp/livefilms ;; esac; done
               ACTIVE=$((ACTIVE+a)); FAILS=$((FAILS+f)); OKS=$((OKS+k))
               LOAD[$i]=$a   # حمل كل حساب مرة واحدة في الدورة (بدل استعلام لكل شريحة = 96×4 طلب كل دورة)
             done
@@ -177,6 +156,26 @@ jobs:
             FLOOR=$(( ${#R[@]} * 3 )); [ "$FLOOR" -lt 12 ] && FLOOR=12
             if [ "$FAILS" -ge 2 ] && [ $((FAILS*10)) -gt "$OKS" ]; then SEGCAP=$FLOOR; else SEGCAP=$FULLCAP; fi
             echo "active slices (all films): $ACTIVE (cap $SEGCAP, last20min ok=$OKS fail=$FAILS)"
+            # Adel 17:05: فيلمين بالتوازي كحد أقصى، كل واحد كل شرائحه، والسقف 3 شرائح لكل حساب
+            # الاختيار: فيلم له شرائح شغالة دلوقتي وفي نفس الوقت في الطابور ياخد الأولوية (ما نسيبهوش في نص الطريق)، وبعده أول الطابور
+            FOCUSES=" "
+            if [ -s /tmp/livefilms ]; then
+              while read -r _n _v; do
+                [ -n "${_v:-}" ] || continue
+                printf '%s\n' "$DETS" | grep -q -- "det-$_v " || continue
+                case "$FOCUSES" in *" $_v "*) continue ;; esac
+                [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 2 ] && break
+                FOCUSES+="$_v "
+              done <<< "$(awk -F: '{s[$2]+=$1} END{for(f in s) print s[f]" "f}' /tmp/livefilms | sort -k1 -nr)"
+            fi
+            while read -r _t _ts; do
+              [ -n "${_t:-}" ] || continue
+              _v="${_t#det-}"
+              case "$FOCUSES" in *" $_v "*) continue ;; esac
+              [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 2 ] && break
+              FOCUSES+="$_v "
+            done <<< "$DETS"
+            echo "focus films:${FOCUSES} live: $(awk -F: '{s[$2]+=$1} END{for(f in s) printf "%s=%d ",f,s[f]}' /tmp/livefilms 2>/dev/null)"
             while read -r dtag dts; do
               [ -n "$dtag" ] || continue
               vid="${dtag#det-}"; TAG="v-$vid"
