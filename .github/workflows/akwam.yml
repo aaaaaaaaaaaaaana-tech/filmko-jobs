@@ -83,10 +83,39 @@ jobs:
           set -u
           [ -f tools/cat_seed_auto.json ] || [ -f tools/akwam_state.json ] || exit 0
           git config user.name "seed-bot"; git config user.email "seed@local"
+          # البذور كانت بتضيع: كل workflow تاني بيـpush على main في نفس الوقت، فالـpush كان بيترفض
+          # (fetch first) والملف عمره ما اتحفظ. هنا بنعمل commit على آخر main بعد دمج البذور بالمعرّف.
+          cp tools/cat_seed_auto.json /tmp/seed_local.json 2>/dev/null || echo '[]' > /tmp/seed_local.json
+          cp tools/akwam_state.json /tmp/state_local.json 2>/dev/null || true
+          git fetch -q origin main || true
+          git checkout -q -B seedpush origin/main 2>/dev/null || true
+          python3 - <<'PYEOF'
+          import json
+          def load(p):
+              try:
+                  d = json.load(open(p))
+                  return d if isinstance(d, list) else []
+              except Exception:
+                  return []
+          loc, rem = load('/tmp/seed_local.json'), load('tools/cat_seed_auto.json')
+          by = {x.get('id'): x for x in rem if isinstance(x, dict) and x.get('id')}
+          for x in loc:
+              if isinstance(x, dict) and x.get('id'):
+                  by[x['id']] = x
+          json.dump(list(by.values()), open('tools/cat_seed_auto.json', 'w'), ensure_ascii=False, indent=0)
+          print('seed merge: remote %d + run %d -> %d entries' % (len(rem), len(loc), len(by)))
+          PYEOF
+          [ -f /tmp/state_local.json ] && cp /tmp/state_local.json tools/akwam_state.json || true
           git add tools/cat_seed_auto.json tools/akwam_state.json 2>/dev/null || true
-          git diff --cached --quiet && exit 0
+          git diff --cached --quiet && { echo "seed: nothing new to save"; exit 0; }
           git commit -qm "seed: names/posters from the guard (no Firestore read needed at publish)"
-          git push -q "https://x:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" HEAD:main || echo "push failed (kept for next run)"
+          for i in 1 2 3 4 5; do
+            git push -q "https://x:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" HEAD:main && { echo "seed pushed: $(python3 -c "import json;print(len(json.load(open('tools/cat_seed_auto.json'))))") entries on main"; exit 0; }
+            git fetch -q origin main || true
+            git rebase -q origin/main >/dev/null 2>&1 || git rebase --abort >/dev/null 2>&1 || true
+            sleep $((i * 4))
+          done
+          echo "seed push failed (kept for next run)"
       - name: self-heal (retry on latest main)
         if: failure()
         env:
