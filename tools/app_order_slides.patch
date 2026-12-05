@@ -1,3 +1,18 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 6630e1c..02c89b8 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -18,8 +18,8 @@ android {
+         applicationId = "com.filmko.app"
+         minSdk = 23
+         targetSdk = 34
+-        versionCode = 137
+-        versionName = "2.8.52"
++        versionCode = 147
++        versionName = "2.8.62"
+         // مفتاح الختم من ملف خارج الريبو (غير موجود = فاضي، والقراءة العادية تفضل شغالة)
+         val sealFile = System.getenv("SEAL_KEY_FILE")?.let { File(it) }
+         val sealKey = if (sealFile != null && sealFile.exists()) sealFile.readText().trim() else ""
 diff --git a/app/src/main/java/com/filmko/app/HeroSlider.kt b/app/src/main/java/com/filmko/app/HeroSlider.kt
 index 6011e85..8d97c2c 100644
 --- a/app/src/main/java/com/filmko/app/HeroSlider.kt
