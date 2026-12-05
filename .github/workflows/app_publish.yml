@@ -62,13 +62,20 @@ jobs:
           cp "$APK" /tmp/filmko.apk
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"; echo "size=$SZ" >> "$GITHUB_OUTPUT"; echo "cert=$CERT" >> "$GITHUB_OUTPUT"
       - name: upload to the mirror release (the /filmko.apk redirect target)
-        continue-on-error: true
         run: |
           set -eu
           [ -n "${MT:-}" ] || { echo "MOSTAFA_TOKEN missing"; exit 1; }
-          GH_TOKEN="$MT" gh release view app-latest -R mostafaahmed-gif/filmko-mirror >/dev/null 2>&1 || GH_TOKEN="$MT" gh release create app-latest -R mostafaahmed-gif/filmko-mirror -t app-latest -n "Filmko APK (latest)" --prerelease || true
-          GH_TOKEN="$MT" gh release upload app-latest /tmp/filmko.apk -R mostafaahmed-gif/filmko-mirror --clobber
-          echo "uploaded: https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk"
+          R=mostafaahmed-gif/filmko-mirror
+          REM=$(GH_TOKEN="$MT" gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null || echo 0)
+          echo "mirror token remaining: ${REM:-0}"
+          # التوكن اللي خلص كوتا بيرجع فشل على release view وبعدها 422 على create — نفشل بصوت عالي بدل ما نرفع نسخه قديمه
+          if [ "${REM:-0}" -lt 30 ]; then echo "MIRROR_TOKEN_EXHAUSTED: ${REM:-0} requests left"; exit 1; fi
+          if ! GH_TOKEN="$MT" gh release view app-latest -R "$R" >/dev/null 2>&1; then
+            GH_TOKEN="$MT" gh api -X POST "repos/$R/releases" -f tag_name=app-latest -f name=app-latest -f body="Filmko APK (latest)" -F prerelease=true >/dev/null 2>&1 || true
+            GH_TOKEN="$MT" gh release view app-latest -R "$R" >/dev/null 2>&1 || { echo "mirror release app-latest not reachable"; exit 1; }
+          fi
+          GH_TOKEN="$MT" gh release upload app-latest /tmp/filmko.apk -R "$R" --clobber
+          echo "uploaded: https://github.com/$R/releases/download/app-latest/filmko.apk"
       - name: upload to HuggingFace (the worker's first /app.apk mirror)
         continue-on-error: true
         env:
