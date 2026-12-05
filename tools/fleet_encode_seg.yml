@@ -72,12 +72,16 @@ jobs:
               case "$cl" in ''|*[!0-9]*) cl=0 ;; esac
               if [ "$cl" -gt 1048576 ] && [ "$sz" -lt $(( cl * 98 / 100 )) ]; then echo "verify: truncated - got $sz of $cl bytes"; return 1; fi
             fi
-            # فحص إطارات فعلي: المدة من moov بتفضل صحيحة في ملف مقطوع (faststart)، فبنشوف ffmpeg
-            # يقدر يفك أول إطار وآخر إطار. من غير ده الشريحة بتاخد ملف مقطوع وترجع "Invalid data".
-            if ! ffmpeg -nostdin -v error -i "$SRC" -map 0:v:0 -frames:v 1 -f null - >/dev/null 2>&1; then echo "verify: no decodable frame at the start"; return 1; fi
-            if ! ffmpeg -nostdin -v error -sseof -3 -i "$SRC" -map 0:v:0 -frames:v 1 -f null - >/dev/null 2>&1; then echo "verify: no decodable frame at the end (truncated)"; return 1; fi
+            # عد الباكتس: المدة من moov بتفضل صحيحة في ملف مقطوع (faststart)، وفك أول/آخر إطار
+            # بيرجع نجاح برضه. اللي بيكشف القطع هو عدد الباكتس مقابل المدة×المعدل (المقطوع 60% أو أقل).
             d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" 2>/dev/null | head -n1 | tr -d '\r')"
             case "$d" in ''|*[!0-9.]*) echo "verify: not a readable video"; return 1 ;; esac
+            _r="$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 "$SRC" 2>/dev/null | head -n1 | tr -d '\r')"
+            _p="$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$SRC" 2>/dev/null | head -n1 | tr -d '\r')"
+            case "$_p" in ''|*[!0-9]*) echo "verify: no packets readable"; return 1 ;; esac
+            _e="$(awk -v d="$d" -v r="$_r" 'BEGIN{ if (r ~ /^[0-9]+\/[0-9]+$/) { split(r,a,"/"); if (a[2]+0>0) printf "%d", d*a[1]/a[2]; else print 0 } else if (r ~ /^[0-9.]+$/) printf "%d", d*r; else print 0 }')"
+            case "$_e" in ''|*[!0-9]*) _e=0 ;; esac
+            if [ "$_e" -gt 0 ] && [ "$_p" -lt $(( _e * 97 / 100 )) ]; then echo "verify: truncated - $_p of $_e frames present"; return 1; fi
             if [ "${need:-0}" -gt 0 ]; then awk -v d="$d" -v n="$need" 'BEGIN{ exit (d+2 >= n) ? 0 : 1 }' || { echo "verify: duration $d < needed $need"; return 1; }; fi
             echo "verify: ok size=$sz dur=$d"
             return 0

@@ -34,11 +34,32 @@ src_is_page() {
   return 1
 }
 
-src_is_video() {
-  local h
-  [ -s "$1" ] || return 1
-  h="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$1" 2>/dev/null | head -n1 | tr -d '\r' || true)"
+src_is_video() { # $1 ملف  $2 رابط (اختياري: مقارنة الحجم بـ Content-Length)
+  local f="$1" u="${2:-}" sz h cl
+  [ -s "$f" ] || return 1
+  sz="$(stat -c %s "$f" 2>/dev/null || echo 0)"
+  case "$sz" in ''|*[!0-9]*) sz=0 ;; esac
+  if [ "$sz" -lt 1048576 ]; then echo "dl: file too small ($sz bytes)" >&2; return 1; fi
+  if [ -n "$u" ]; then
+    cl="$(curl -sIL --max-time 20 --connect-timeout 8 -A "$SRC_UA" -e "$SRC_REF_DEFAULT" "$u" 2>/dev/null | tr -d '\r' | awk 'BEGIN{IGNORECASE=1}/^content-length:/{v=$2}END{print v}')"
+    case "$cl" in ''|*[!0-9]*) cl=0 ;; esac
+    if [ "$cl" -gt 1048576 ] && [ "$sz" -lt $(( cl * 98 / 100 )) ]; then echo "dl: truncated - got $sz of $cl bytes" >&2; return 1; fi
+  fi
+  h="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$f" 2>/dev/null | head -n1 | tr -d '\r' || true)"
   case "$h" in ''|*[!0-9]*) return 1 ;; esac
+  # المدة والارتفاع من moov بيفضلوا صح في ملف مقطوع (faststart)، فبنفك أول وآخر إطار فعليًا.
+  # من غير ده الشريحة بتاخد ملف ناقص و ffmpeg بيرجع "Cannot determine format ... after EOF".
+  # بنعد الباكتس الموجودة فعلاً ونقارنها بالمدة×معدل الإطارات: الملف المقطوع بيدّي 60% أو أقل،
+  # والسليم 100%. فك أول/آخر إطار مابيكفيش (ffmpeg بيرجع 0 على ملف مقطوع faststart).
+  local d r p exp
+  d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>/dev/null | head -n1 | tr -d '\r')"
+  case "$d" in ''|*[!0-9.]*) echo "dl: not a readable video" >&2; return 1 ;; esac
+  r="$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 "$f" 2>/dev/null | head -n1 | tr -d '\r')"
+  p="$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$f" 2>/dev/null | head -n1 | tr -d '\r')"
+  case "$p" in ''|*[!0-9]*) echo "dl: no packets readable" >&2; return 1 ;; esac
+  exp="$(awk -v d="$d" -v r="$r" 'BEGIN{ if (r ~ /^[0-9]+\/[0-9]+$/) { split(r,a,"/"); if (a[2]+0>0) printf "%d", d*a[1]/a[2]; else print 0 } else if (r ~ /^[0-9.]+$/) printf "%d", d*r; else print 0 }')"
+  case "$exp" in ''|*[!0-9]*) exp=0 ;; esac
+  if [ "$exp" -gt 0 ] && [ "$p" -lt $(( exp * 97 / 100 )) ]; then echo "dl: truncated - $p of $exp frames present" >&2; return 1; fi
   return 0
 }
 
@@ -109,28 +130,40 @@ src_direct() {
 # dl_get_video <out-file> <referer> <url>... → ينزّل أول فيديو صالح
 dl_get_video() {
   local out="$1" ref="$2"; shift 2
-  local dir u d i
+  local dir u d i x page
   dir="$(dirname "$out")"; mkdir -p "$dir"
   while IFS= read -r u; do
     [ -n "$u" ] || continue
+    page=""
     if src_is_page "$u"; then
+      page="$u"
       d="$(src_direct "$u" "${ref:-$SRC_REF_DEFAULT}")"
       if [ -z "$d" ]; then echo "dl: no direct link on the page yet" >&2; continue; fi
       echo "dl: fresh direct link $(printf '%s' "$d" | cut -c1-80)" >&2
       u="$d"
     fi
     for i in 1 2; do
+      if [ "$i" = 2 ]; then
+        # محاولة تانية: لينك جديد من الصفحة + اتصالات أقل — المضيف بيقطع لما الاتصالات تزيد
+        if [ -n "$page" ]; then
+          d="$(src_direct "$page" "${ref:-$SRC_REF_DEFAULT}")"
+          if [ -n "$d" ]; then u="$d"; echo "dl: fresh direct link (retry) $(printf '%s' "$d" | cut -c1-80)" >&2; fi
+        fi
+        x=4
+      else
+        x=16
+      fi
       rm -f "$out"
       if [ "$i" = 1 ]; then
-        aria2c -x16 -s16 -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K \
+        aria2c -x$x -s$x -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K \
           --file-allocation=none --summary-interval=60 --check-certificate=true ${ref:+--referer="$ref"} \
           -d "$dir" -o "$(basename "$out")" "$u" >/dev/null 2>&1 || true
       else
-        aria2c -x16 -s16 -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K \
+        aria2c -x$x -s$x -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K \
           --file-allocation=none --summary-interval=60 --check-certificate=false ${ref:+--referer="$ref"} \
           -d "$dir" -o "$(basename "$out")" "$u" >/dev/null 2>&1 || true
       fi
-      if src_is_video "$out"; then return 0; fi
+      if src_is_video "$out" "$u"; then return 0; fi
     done
     rm -f "$out"
     echo "dl: not a playable video, next source" >&2
