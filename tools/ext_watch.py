@@ -153,7 +153,7 @@ def main():
     _EP = re.compile(r"\bak[0-9a-f]+s\d+e\d+\b")
     active_ep = sum(1 for r in _live if _EP.search(r.get("displayTitle", "")))   # series episodes: their own reserved slots
     active = len(_live) - active_ep                                                # big films
-    EP_CAP = 6
+    EP_CAP = 10
     for vid, (tid, path) in sorted(work.items()):
         rel = gh("release", "view", f"v-{vid}", "-R", REPO, "--json", "publishedAt,createdAt,body")
         if rel.returncode != 0: print(vid, "skip: release gone"); continue
