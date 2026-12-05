@@ -4836,42 +4836,6 @@
 "src": "as"
 },
 {
-"id": "ak4e9ccfee5e",
-"name": "البشتختة",
-"year": "2026",
-"type": "series",
-"section": "ar_series",
-"tmdb": 322469,
-"poster": "https://image.tmdb.org/t/p/w500/gKV9I6hghADsxY2drZH6Drkl1JL.jpg",
-"story": "تدور الأحداث حول شاب عاطل عن العمل بعد استقالته من القطاع الخاص، يعمل في بيع الأنتيكات بسوق الجمعة مستفيدًا من اهتمام والده بالتحف. عندما يكتشف أن إحدى القطع نادرة ويرغب تاجر أجنبي في شرائها بمبلغ كبير، يرفض البيع احترامًا لوصايا والده المسجلة على أشرطة كاسيت، التي تفتح له أبوابًا جديدة من الألغاز وتؤثر على مجريات حياته في إطار مشوق يمزج بين الكوميديا والألغاز.",
-"page": "https://akwam.ss/series/5629/البشتختة",
-"src": "as"
-},
-{
-"id": "ak4989bf00ec",
-"name": "سر وقدر",
-"year": "2026",
-"type": "series",
-"section": "ar_series",
-"tmdb": 314491,
-"poster": "https://image.tmdb.org/t/p/w500/iOxKhfpHT15wVfU2Wgs1gGonpee.jpg",
-"story": "تتمحور أحداث المسلسل حول حياة برلماني لبناني يقع ضحية لعملية اغتيال مدبرة، تاركاً وراءه زوجة في مقتبل العمر وطفلتين. وفي خضم محاولتها للاستمرار، تنجذب الأرملة الشابة نحو قصة حب جديدة مع مدير إحدى الشركات. ولكن، بين طيات هذه العلاقة وبين حقيقة ما جرى في ليلة الاغتيال، تبرز تساؤلات مثيرة: هل انتهى دور النائب حقاً؟ أم أن للقدر كلمة أخرى ستغير مجرى الأحداث وتكشف المستور؟",
-"page": "https://akwam.ss/series/5406/سر-وقدر",
-"src": "as"
-},
-{
-"id": "ak09adda9d82",
-"name": "الخلاط+",
-"year": "2026",
-"type": "series",
-"section": "ar_series",
-"tmdb": 318188,
-"poster": "https://image.tmdb.org/t/p/w500/5t1g6ramHYGQd75jSwugoCvpw5e.jpg",
-"story": "تمتد تفاصيل هذه المقتطفات الكوميدية من هدوء الصحراء إلى صخب المدينة، حيث تسرد أربع حكايات عن الطموح والرغبة... ومَن يستهويهم السعي ورائها.",
-"page": "https://akwam.ss/series/5556/مسلسل-الخلاط",
-"src": "as"
-},
-{
 "id": "ak8b414a0f9e",
 "name": "كوميدي تانا",
 "year": "2026",
@@ -5131,7 +5095,7 @@
 "section": "ar_series",
 "tmdb": 329210,
 "poster": "https://image.tmdb.org/t/p/w500/hewGVdO1hDSKyNhkRnR6jfrf5QU.jpg",
-"story": "تدور أحداث العمل حول أب متسلط يفرض على أولاده البقاء في منزله إذا أرادوا الزواج، فيضطر الأبناء المتزوجون للعيش تحت سقف واحد، مما يؤدي إلى سلسلة من المواقف الكوميدية.",
+"story": "The work revolves around a domineering father who imposes his children to stay in his home if they want to get married, so married children are forced to live under one roof, which leads to a series of comedic situations.",
 "page": "https://akwam.ss/series/5814/سقف-الوالد-الموسم-الثاني",
 "src": "as"
 },
@@ -5275,7 +5239,7 @@
 "section": "ar_series",
 "tmdb": 248805,
 "poster": "https://image.tmdb.org/t/p/w500/8BQusLAK0wICwFjwqGyAdmBSMrC.jpg",
-"story": "قصة مؤثرة لثلاثة أشقاء تمزقهم الاختيارات التي اتخذوها، حيث تعود الجروح المدفونة منذ فترة طويلة إلى الظهور لتتصادم مع حاضر تحكمه الجريمة والإدمان والانتقام.",
+"story": "The gripping tale of three brothers torn apart by the choices they made, as long-buried wounds resurface to collide with a present ruled by crime, addiction, and vengeance.",
 "page": "https://akwam.ss/series/5484/البراني",
 "src": "as"
 },
@@ -5349,6 +5313,42 @@
 "poster": "https://image.tmdb.org/t/p/w500/3daC6KfTGFT1oWEK0UjwcJVF3Hf.jpg",
 "story": "بمجرد توقيع بدر عقد المليون، يجد نفسه تحت ضغط ركلة جزاء: الخصوم أمامه وأهله وراءه. وترتبك خطته مع كل هجمة مرتدة عائلية، فيتحول يومه إلى مباراة كوميدية بلا صافرة نهاية...",
 "page": "https://akwam.ss/series/5593/ميركاتو",
+"src": "as"
+},
+{
+"id": "ak4e9ccfee5e",
+"name": "البشتختة",
+"year": "2026",
+"type": "series",
+"section": "ar_series",
+"tmdb": 322469,
+"poster": "https://image.tmdb.org/t/p/w500/gKV9I6hghADsxY2drZH6Drkl1JL.jpg",
+"story": "تدور الأحداث حول شاب عاطل عن العمل بعد استقالته من القطاع الخاص، يعمل في بيع الأنتيكات بسوق الجمعة مستفيدًا من اهتمام والده بالتحف. عندما يكتشف أن إحدى القطع نادرة ويرغب تاجر أجنبي في شرائها بمبلغ كبير، يرفض البيع احترامًا لوصايا والده المسجلة على أشرطة كاسيت، التي تفتح له أبوابًا جديدة من الألغاز وتؤثر على مجريات حياته في إطار مشوق يمزج بين الكوميديا والألغاز.",
+"page": "https://akwam.ss/series/5629/البشتختة",
+"src": "as"
+},
+{
+"id": "ak4989bf00ec",
+"name": "سر وقدر",
+"year": "2026",
+"type": "series",
+"section": "ar_series",
+"tmdb": 314491,
+"poster": "https://image.tmdb.org/t/p/w500/iOxKhfpHT15wVfU2Wgs1gGonpee.jpg",
+"story": "تتمحور أحداث المسلسل حول حياة برلماني لبناني يقع ضحية لعملية اغتيال مدبرة، تاركاً وراءه زوجة في مقتبل العمر وطفلتين. وفي خضم محاولتها للاستمرار، تنجذب الأرملة الشابة نحو قصة حب جديدة مع مدير إحدى الشركات. ولكن، بين طيات هذه العلاقة وبين حقيقة ما جرى في ليلة الاغتيال، تبرز تساؤلات مثيرة: هل انتهى دور النائب حقاً؟ أم أن للقدر كلمة أخرى ستغير مجرى الأحداث وتكشف المستور؟",
+"page": "https://akwam.ss/series/5406/سر-وقدر",
+"src": "as"
+},
+{
+"id": "ak09adda9d82",
+"name": "الخلاط+",
+"year": "2026",
+"type": "series",
+"section": "ar_series",
+"tmdb": 318188,
+"poster": "https://image.tmdb.org/t/p/w500/5t1g6ramHYGQd75jSwugoCvpw5e.jpg",
+"story": "تمتد تفاصيل هذه المقتطفات الكوميدية من هدوء الصحراء إلى صخب المدينة، حيث تسرد أربع حكايات عن الطموح والرغبة... ومَن يستهويهم السعي ورائها.",
+"page": "https://akwam.ss/series/5556/مسلسل-الخلاط",
 "src": "as"
 }
 ]
