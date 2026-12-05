@@ -1,0 +1,33 @@
+name: cat app json
+run-name: cat app json ${{ inputs.latestCode }}
+# يكتب /cat/app.json بنفس قيم config/app (الموقع وصفحات QR بتقرا منها) وبينشر /cat/ كله زي ما هو
+on:
+  workflow_dispatch:
+    inputs:
+      latestCode: { required: true }
+      latestName: { required: true }
+      minCode: { required: true }
+      apkUrl: { required: true }
+      apkSha256: { required: true }
+      apkSize: { required: true }
+      certSha256: { required: true }
+      notesAr: { required: false, default: "" }
+permissions:
+  contents: read
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      LATEST_CODE: ${{ inputs.latestCode }}
+      LATEST_NAME: ${{ inputs.latestName }}
+      MIN_CODE: ${{ inputs.minCode }}
+      APK_URL: ${{ inputs.apkUrl }}
+      APK_SHA: ${{ inputs.apkSha256 }}
+      APK_SIZE: ${{ inputs.apkSize }}
+      CERT_SHA: ${{ inputs.certSha256 }}
+      NOTES_AR: ${{ inputs.notesAr }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/cat_appjson.py
