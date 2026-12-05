@@ -55,9 +55,7 @@ for (const t of idx.titles) {
     story: String(s.story || fill.story || m.story || ''),
     tmdb: Number(s.tmdb || fill.tmdb || m.tmdb || 0),
   };
-  // مفيش اسم معروف: العنوان ده هيفتح للمستخدم باسمه الخام (ak...) = عطل ظاهر.
-  // بنشيله من الفهرس النهاردة، وأول ما الاسم يتضاف في الـseed بيرجع تلقائيًا في أول تشغيل بعده.
-  if (!name) { console.log('no seed for', t.id, '- hidden from index until it has a real name'); dropped.push(t.id); continue; }
+  if (!name) { console.log('no seed for', t.id, '- left as is'); out.push(t); continue; }
   delete next.published;
   out.push({ ...t, d: { ...t.d, _c: sealEnc(KEY, t.id, next) } });
   fixed++;

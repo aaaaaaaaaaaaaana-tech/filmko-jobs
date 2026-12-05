@@ -65,6 +65,10 @@ jobs:
           mkdir -p moved
           gh release download moved -R "$GITHUB_REPOSITORY" -p 'moved.txt' -D moved --clobber 2>/dev/null || echo "no moved release yet"
           node tools/cat_index_from_moved.mjs moved/moved.txt
+      - name: hide any indexed title whose name is still its raw id (a tile reading ak... is broken)
+        env:
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+        run: node tools/cat_guard_name.mjs
       - name: write /cat/k and /cat/m for every published title (static fallback, no Firestore)
         run: python3 tools/cat_km.py
       - name: hide any indexed title that has no key (no k = broken playback for the user)
