@@ -81,9 +81,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
         run: |
           set -u
-          [ -f tools/cat_seed_auto.json ] || exit 0
+          [ -f tools/cat_seed_auto.json ] || [ -f tools/akwam_state.json ] || exit 0
           git config user.name "seed-bot"; git config user.email "seed@local"
-          git add tools/cat_seed_auto.json
+          git add tools/cat_seed_auto.json tools/akwam_state.json 2>/dev/null || true
           git diff --cached --quiet && exit 0
           git commit -qm "seed: names/posters from the guard (no Firestore read needed at publish)"
           git push -q "https://x:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" HEAD:main || echo "push failed (kept for next run)"

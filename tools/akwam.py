@@ -283,6 +283,30 @@ def cfg_set(**kw):
     fs_set("config/akwam", kw)
 
 
+# حالة الحارس اللي لازم تعيش من غير قراءة Firestore (قراءة 429): مؤشر الصفحات في المستودع نفسه
+STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "akwam_state.json")
+
+
+def state_get():
+    try:
+        d = json.load(open(STATE, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def state_put(**kw):
+    d = state_get()
+    d.update(kw)
+    try:
+        tmp = STATE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+        os.replace(tmp, STATE)
+    except Exception as e:
+        log("  ! state write:", str(e)[:60])
+
+
 # ---------------------------------------------------------------- الكتالوج الثابت
 # التطبيق بيعرض من الكتالوج الثابت /cat (index.json + e/<id>.json). الحارس بيقرا منه
 # منع التكرار وحالة الحلقات بدل Firestore، عشان مسار المسلسل يشتغل حتى وقراءة
@@ -300,6 +324,13 @@ def _cat_json(name):
     except Exception as e:
         log("  ! كتالوج ثابت:", name, str(e)[:60])
         return None
+
+
+def cat_seen_keys():
+    """مفاتيح الكتالوج المنشورة من /cat الحي — منع التكرار بدون أي قراءة Firestore"""
+    if "seen" not in _CAT:
+        _CAT["seen"] = set(str(t.get("id") or "")[2:] for t in cat_index() if str(t.get("id") or "").startswith("ak"))
+    return _CAT["seen"]
 
 
 def cat_index():
@@ -1213,6 +1244,9 @@ def take(info, sec):
             return "dup"
     # 2) مفتاح الاسم/السنة كخط دفاع تاني
     k = cat_key(info["title"], info["year"], info["kind"])
+    if k[:10] in cat_seen_keys():
+        log("   = مكرر (كتالوج /cat):", info["title"], info["year"])
+        return "dup"
     if RO[0]:
         # قراءة واقفة: المنع من التكرار بالإنشاء الذرّي (409 = اتاخد قبل كده)
         if fs_create("catalog", k, {"title": info["title"], "year": info["year"], "kind": info["kind"], "src": sec, "state": "claiming", "at": int(time.time() * 1000)}) is False:
@@ -1595,7 +1629,7 @@ def main():
         log("حارس القديم (حد %d أعمال جديدة)" % cap)
         total_new = 0
         sec_add = {}
-        pages = _as_dict(c.get("oldPages"))
+        pages = _as_dict(state_get().get("oldPages")) or _as_dict(c.get("oldPages"))
         # all sections in parallel (same rule as the new guard): fetch each section's page once, then take one new work per section per round
         lists, last_of, ptr = {}, {}, {}
         for sec in SEC:
@@ -1637,7 +1671,8 @@ def main():
                 pages = {}
             if ptr[sec] >= len(lists[sec]):
                 pages[sec] = (p % max(last, 1)) + 1
-        cfg_set(oldPages=json.dumps(pages), oldDone=int(c.get("oldDone") or 0) + total_new,
+        state_put(oldPages=pages, oldAt=int(time.time() * 1000), oldAdded=total_new)
+        cfg_set(oldDone=int(c.get("oldDone") or 0) + total_new,
                 oldTotal=int(c.get("oldTotal") or 0), lastAt=int(time.time() * 1000),
                 lastAdded=total_new)
         for _s in lists:
