@@ -133,6 +133,18 @@ jobs:
             fi
             if [ -z "$DETS" ]; then idle=$((idle+1)); [ "$idle" -ge 3 ] && break; sleep 20; continue; fi
             idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
+            # Adel 17:00: فيلم واحد في المرة — الأسطول كله على فيلم واحد لحد ما ينشر، وبعده اللي بعده
+            FOCUS=""; _best_n=0
+            for i in "${!R[@]}"; do
+              _o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,displayTitle -q '[.[]|select(.status!="completed")|.displayTitle|sub("^encode-seg ";"")|sub(" [0-9]+$";"")]|group_by(.)|map({v:.[0],n:length})|.[]|"\(.n) \(.v)"' 2>/dev/null || true)"
+              while read -r _n _v; do
+                [ -n "${_v:-}" ] || continue
+                _v="${_v#v-}"
+                if [ "${_n:-0}" -gt "$_best_n" ]; then _best_n=$_n; FOCUS="$_v"; fi
+              done <<< "$_o"
+            done
+            if [ -z "$FOCUS" ]; then FOCUS="$(printf '%s\n' "$DETS" | head -1 | awk '{print $1}' | sed 's/^det-//')"; fi
+            echo "focus film: ${FOCUS:-none} (live slice runs: $_best_n)"
             # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
             ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ); CUT12=$(date -u -d '-12 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=()
             for i in "${!R[@]}"; do
@@ -189,6 +201,8 @@ jobs:
                 fi
                 continue
               fi
+              # Adel 17:00: فيلم واحد في المرة — الباقي يستنى
+              if [ -n "$FOCUS" ] && [ "$vid" != "$FOCUS" ]; then echo "$TAG: waiting (focus is $FOCUS)"; continue; fi
               # failover for slices that have no live run (or a hung one)
               RUNS=""
               for i in "${!R[@]}"; do
@@ -213,7 +227,8 @@ jobs:
                   [ $(( now - dts )) -lt 90 ] && continue
                   [ $(( now - ${LASTD[$vid-$si]:-0} )) -lt 90 ] && continue
                 fi
-                if [ "$ACTIVE" -ge "$SEGCAP" ]; then continue; fi
+                _cap="$SEGCAP"; [ "$vid" = "$FOCUS" ] && _cap=$(( nseg + 4 ))
+                if [ "$ACTIVE" -ge "$_cap" ]; then continue; fi
                 # least-loaded account
                 # Adel 16:20: مفيش شرائح على المستودع الرئيسي طالما فيه حساب أسطول متاح،
                 # والحساب اللي فشل عليه آخر run للشريحة (download failed) مايتعادش عليها الأول
