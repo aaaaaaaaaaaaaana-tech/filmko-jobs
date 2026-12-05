@@ -1,0 +1,52 @@
+name: adopt release
+run-name: adopt release ${{ inputs.tag }} from ${{ inputs.src }}
+# A work is built on whichever fleet account the guard picked, so its v-<id> release can sit on an account that
+# publish_ext (which runs on the main repo) cannot reach. This copies the release, byte for byte, onto the main repo
+# under the same tag, so the normal publish path works with no new token.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: release tag to copy (e.g. v-ak63b951d04ds01e001)
+        required: true
+      src:
+        description: owner/repo that holds the release
+        required: true
+permissions:
+  contents: write
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      TAG: ${{ inputs.tag }}
+      SRC: ${{ inputs.src }}
+    steps:
+      - name: download every asset from the source release
+        run: |
+          set -euo pipefail
+          mkdir -p dl
+          gh release download "$TAG" -R "$SRC" -D dl --clobber
+          ls -l dl | head -20
+          n=$(ls dl | wc -l)
+          [ "$n" -ge 2 ] || { echo "source release has only $n assets: refusing"; exit 1; }
+      - name: create the same tag on this repo and upload the same bytes
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" -t "$TAG" -n "adopted from $SRC" --prerelease
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" dl/* --clobber
+      - name: prove every asset is byte-identical
+        run: |
+          set -euo pipefail
+          mkdir -p back
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D back --clobber
+          for f in dl/*; do
+            b="back/$(basename "$f")"
+            [ -f "$b" ] || { echo "MISSING after upload: $(basename "$f")"; exit 1; }
+            a=$(sha256sum "$f" | cut -d' ' -f1); c=$(sha256sum "$b" | cut -d' ' -f1)
+            [ "$a" = "$c" ] || { echo "MISMATCH $(basename "$f")"; exit 1; }
+            echo "ok $(basename "$f") $a"
+          done
+          echo "adopted $(ls dl | wc -l) assets onto $GITHUB_REPOSITORY as $TAG"
