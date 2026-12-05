@@ -11,7 +11,8 @@ if (process.env.EVENT === 'schedule') { const p0 = await prevEarly(); if (p0 && 
 const { token, project } = await fsToken(process.env.FIREBASE_SA);
 const fb = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
 const H = { Authorization: 'Bearer ' + token };
-async function get(path) { for (let i = 0; i < 7; i++) { const r = await fetch(`${fb}/${path}`, { headers: H }); if (r.status === 404) return null; if (r.ok) return r.json(); if (r.status === 429) { await new Promise((s) => setTimeout(s, 2000 * (i + 1))); continue; } throw new Error(`get ${path} ${r.status}`); } throw new Error(`get ${path} 429`); }
+async function get(path) { for (let i = 0; i < 7; i++) { const r = await fetch(`${fb}/${path}`, { headers: H }); if (r.status === 404) return null; if (r.ok) return r.json(); if (r.status === 429) { await new Promise((s) => setTimeout(s, 2000 * (i + 1))); continue; } throw new Error(`get ${path} ${r.status}`); } throw new Error(`GATE429 ${path}`); }
+const isGate = (e) => String((e && e.message) || e).startsWith('GATE429');
 async function list(path) { const out = []; let pt = ''; do { let r; for (let i = 0; i < 5; i++) { r = await fetch(`${fb}/${path}?pageSize=300${pt ? '&pageToken=' + pt : ''}`, { headers: H }); if (r.status !== 429) break; await new Promise((s) => setTimeout(s, 3000 * (i + 1))); } if (!r.ok) throw new Error(`list ${path} ${r.status}`); const j = await r.json(); out.push(...(j.documents || [])); pt = j.nextPageToken || ''; } while (pt); return out; }
 function val(v) {
   if ('stringValue' in v) return v.stringValue; if ('integerValue' in v) return Number(v.integerValue); if ('doubleValue' in v) return v.doubleValue;
@@ -33,6 +34,7 @@ async function keysFor(ids) { for (const w of ids) {
   try { const vm = await get('vmirrors/' + w); const vk = await get('vkeys/' + w); put(`k/${w}.json`, { vm: vm ? obj(vm.fields) : (old && old.vm) || null, vk: vk ? obj(vk.fields) : (old && old.vk) || null }); }
   catch (e) { failed++; console.log('keys skipped', w, String(e.message || e).slice(0, 60)); } } }
 let n = 0;
+try {
 if (mode === 'full') {
   const docs = (await list('titles')).filter((d) => d.fields?.published?.booleanValue === true);
   const titles = [];
@@ -55,5 +57,9 @@ if (mode === 'full') {
   idx.titles.sort((a, b) => (b.d.createdAt || 0) - (a.d.createdAt || 0)); idx.at = Date.now(); put('index.json', idx);
   await keysFor([...ids]); n = ids.size;
 }
-const app = await get('config/app'); if (app) put('app.json', { cfg: obj(app.fields) });
+} catch (e) {
+  if (isGate(e)) { console.log('Firestore 429 (quota) — keeping the current static catalog untouched, next cycle will retry'); process.exit(0); }
+  throw e;
+}
+const app = await get('config/app').catch(() => null); if (app) put('app.json', { cfg: obj(app.fields) });
 console.log(`catalog ${mode}: keys ${n}, files in work/cat`);
