@@ -3,7 +3,7 @@ import { fsToken, sealDec } from './fs.mjs';
 const { token, project } = await fsToken(process.env.FIREBASE_SA);
 const H = { Authorization: `Bearer ${token}` };
 const base = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
-const get = async (u) => (await fetch(u, { headers: H })).json();
+const get = async (u) => { const r = await fetch(u, { headers: H }); const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch { j = { parseError: t.slice(0, 200) }; } if (!r.ok) console.log('HTTP ' + r.status + ' ' + t.slice(0, 300)); return j; };
 const cfg = await get(`${base}/config/akwam`);
 const cf = cfg.fields || {};
 const plain = Object.fromEntries(Object.entries(cf).map(([k, v]) => [k, v.stringValue ?? v.booleanValue ?? v.integerValue ?? null]));
@@ -14,7 +14,7 @@ for (let i = 0; i < 10; i++) {
   all.push(...(r.documents || []));
   tok = r.nextPageToken || ''; if (!tok) break;
 }
-console.log('TITLES total=' + all.length);
+console.log('PROJECT ' + project); console.log('TITLES total=' + all.length);
 for (const d of all) {
   const id = d.name.split('/').pop();
   let t = {}; try { t = sealDec(process.env.SEAL_KEY, id, d.fields._c.stringValue); } catch (e) { t = { err: 'seal' }; }
