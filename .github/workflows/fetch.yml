@@ -323,7 +323,11 @@ jobs:
                   [ "${fr,,}" = "${GITHUB_REPOSITORY,,}" ] && continue
                   c1="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" https://api.github.com/user || echo 0)"
                   c2="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ft" "https://api.github.com/repos/$fr/actions/workflows/encode_seg.yml" || echo 0)"
-                  if [ "$c1" = 200 ] && [ "$c2" = 200 ]; then FLEET_R+=("$fr"); FLEET_T+=("$ft"); else echo "fleet: $fr skipped (token $c1, workflow $c2)"; fi
+                  # حصة كل توكن 5000 طلب/ساعة: توكن خلص بترجع 403 ويكسر الدورة كلها، فبنتخطاه قبل ما يوصل
+                  rem="$(curl -s -H "Authorization: Bearer $ft" https://api.github.com/rate_limit 2>/dev/null | jq -r '.resources.core.remaining // 0' 2>/dev/null || echo 0)"
+                  case "$rem" in ''|*[!0-9]*) rem=0 ;; esac
+                  if [ "$c1" = 200 ] && [ "$c2" = 200 ] && [ "$rem" -ge 200 ]; then FLEET_R+=("$fr"); FLEET_T+=("$ft"); echo "fleet: $fr ready (api left $rem)"
+                  else echo "fleet: $fr skipped (token $c1, workflow $c2, api left $rem)"; fi
                 done < <(node tools/gh_fleet.mjs 2>/dev/null || true)
               fi
               ghx() { local i="$1"; shift; GH_TOKEN="${FLEET_T[$i]}" gh "$@"; }
@@ -392,7 +396,8 @@ jobs:
                 # slice cap: at most SEGCAP encode-seg runs (all films, all accounts) at once, because every slice pulls
                 # the source file and the source host cuts connections when too many films hit it together.
                 # A detached run leaves the rest to seg_watch, which dispatches them as slots free up.
-                SEGCAP="${SEGCAP:-8}"; ACT=0   # initial dispatch stays at 8; seg_watch raises to 16 when the source is healthy
+                # السقف بيتكبر لوحده مع عدد الحسابات (كل حساب ~20 تشغيلة متزامنة) - أمر عادل 6:05
+                SEGCAP="${SEGCAP:-$(( ${#FLEET_R[@]} * 20 ))}"; [ "$SEGCAP" -lt 8 ] && SEGCAP=8; ACT=0
                 if [ "${DETACH:-0}" = 1 ]; then for a_ in "${LIVE[@]}"; do n_="$(ghx "$a_" run list -R "${FLEET_R[$a_]}" -w encode_seg.yml -L 100 --json status -q '[.[]|select(.status!="completed")]|length' 2>/dev/null || echo 0)"; case "$n_" in ''|*[!0-9]*) n_=0 ;; esac; ACT=$((ACT+n_)); done; fi
                 for ((si=0; si<NSEG; si++)); do
                   if printf '%s\n' "$HAVE0" | grep -qx "done-$si.txt"; then echo "  slice $si already finished, not re-dispatched"; disp=$((disp+1)); seg_dt[$si]=$(date +%s)

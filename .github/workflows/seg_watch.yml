@@ -81,7 +81,9 @@ jobs:
               set -- $o; a="${1:-0}"; f="${2:-0}"; k="${3:-0}"; case "$a$f$k" in *[!0-9]*) a=0; f=0; k=0 ;; esac
               ACTIVE=$((ACTIVE+a)); FAILS=$((FAILS+f)); OKS=$((OKS+k))
             done
-            if [ "$FAILS" -ge 2 ] && [ $((FAILS*10)) -gt "$OKS" ]; then SEGCAP=8; else SEGCAP=60; fi   # 60: اسحب كل المقاعد الفاضية على الحسابات الأربعة (سقف ~20 لكل حساب) بدل 16
+            # السقف = 20 × عدد الحسابات (يكبر لوحده لما نضيف حساب) - أمر عادل 6:05
+            FULLCAP=$(( ${#R[@]} * 20 )); [ "$FULLCAP" -lt 20 ] && FULLCAP=20
+            if [ "$FAILS" -ge 2 ] && [ $((FAILS*10)) -gt "$OKS" ]; then SEGCAP=8; else SEGCAP=$FULLCAP; fi
             echo "active slices (all films): $ACTIVE (cap $SEGCAP, last20min ok=$OKS fail=$FAILS)"
             while read -r dtag dts; do
               [ -n "$dtag" ] || continue
