@@ -1,0 +1,22 @@
+name: rd fill (production date, no Firestore read)
+run-name: rd fill - write the full release date from TMDb onto every title
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "12,42 * * * *"
+permissions:
+  contents: read
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      TMDB_KEY: ${{ secrets.TMDB_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: write rd
+        run: node tools/rd_fill.mjs
