@@ -1,0 +1,20 @@
+name: tmdb find
+run-name: tmdb find ${{ inputs.query }} (${{ inputs.kind }})
+on:
+  workflow_dispatch:
+    inputs:
+      query: { description: "name to search", required: true }
+      kind: { description: "tv or movie", required: false, default: "tv" }
+permissions:
+  contents: read
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      TMDB_KEY: ${{ secrets.TMDB_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - run: node tools/tmdb_find.mjs "${{ inputs.query }}" "${{ inputs.kind }}"
