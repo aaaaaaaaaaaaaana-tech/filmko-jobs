@@ -67,7 +67,8 @@ jobs:
           export PJS_TOK="$_PJS_TOK" PJS_PROJECT="$PJS_PROJECT"
           T0=$(date +%s)
           bash tools/accts.sh || true
-          python3 tools/akwam.py
+          # سقف زمني: سكان معلّق كان بيقفل الطابور لحد 110 دقيقة (الـtimeout بتاع الـworkflow)
+          timeout 1200 python3 tools/akwam.py || echo "akwam scan hit the 20 min cap (or exited $?)"
           echo "GUARD_SECS=$(( $(date +%s) - T0 ))" >> "$GITHUB_ENV"
       - name: re-trigger at once (no cap, no idle wait)
         if: success() && env.GUARD_SECS != '' && env.GUARD_SECS > 120
