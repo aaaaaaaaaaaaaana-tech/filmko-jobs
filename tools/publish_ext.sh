@@ -329,13 +329,17 @@ echo "vkeys/$ID verified: k decodes to 32 bytes"
 echo "Firestore updated: $TARGET_DOC vkeys/$ID vmirrors/$ID"
 
 # ---- static catalog feed (no Firestore): hand the finished work to catalog_add.yml ----
+catadd_need=0; catadd_ok=0
 if [ "${DRY_RUN:-1}" != 1 ] && [ -n "${KFIN:-}" ] && { [ -n "${DOC_PATH:-}" ] && [ -z "${DOC_PATH_GATED:-}" ] || case "$mask" in *published*) true;; *) false;; esac; }; then
+  catadd_need=1
   jq -n --arg id "$ID" --arg doc "$TARGET_DOC" --arg title "$PARENT_TITLE" --argjson fields "$fields" --slurpfile vm mirrors_merged.json --arg k "$KFIN" --argjson ts "$(date +%s)" \
     '{id:$id,doc:$doc,title:$title,fields:$fields,vm:$vm[0],k:$k,ts:$ts}' > "catadd-$ID.json" \
   && { gh release view catadd -R "$REPO" >/dev/null 2>&1 || gh release create catadd -R "$REPO" -t catadd -n "static catalog feed" --prerelease >/dev/null 2>&1 || true; } \
-  && for i in 1 2 3; do gh release upload catadd "catadd-$ID.json" -R "$REPO" --clobber >/dev/null 2>&1 && { echo "catadd-$ID.json uploaded (static catalog feed)"; gh workflow run catalog_add.yml -R "$REPO" >/dev/null 2>&1 || true; break; }; sleep 5; done \
-  || echo "WARN: catalog feed for $ID not uploaded (the 10-minute catalog_add run cannot see it)"
+  && for i in 1 2 3; do gh release upload catadd "catadd-$ID.json" -R "$REPO" --clobber >/dev/null 2>&1 && { catadd_ok=1; echo "catadd-$ID.json uploaded (static catalog feed)"; gh workflow run catalog_add.yml -R "$REPO" >/dev/null 2>&1 || true; break; }; sleep 5; done \
+  || echo "WARN: catalog feed for $ID not uploaded"
 fi
+# structural guard (Adel 02:35): a work counts as published only when BOTH sides hold it. Firestore was written above; if the static feed upload failed, stop BEFORE moved.txt so the work is retried (redo queue) and never exists on one side only.
+if [ "$catadd_need" = 1 ] && [ "$catadd_ok" != 1 ]; then echo "ABORT: static catalog feed for $ID not uploaded - not marking it moved/published; it will be retried"; exit 1; fi
 
 # ---- moved registry: record the id BEFORE anything leaves GitHub ----
 # A release that leaves GitHub with no line in moved.txt is a hole: mirror_sync restores .flk files
