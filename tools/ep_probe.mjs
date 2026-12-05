@@ -2,6 +2,7 @@
 const KEY = process.env.TMDB_KEY || '';
 const NAMES = [
   'الفندق الملعون', 'احلى نصيب', 'الحاج طاهر', 'أجونس', 'الميراج',
+  'النفس المطمئنة', 'Breaking Bad',
 ];
 const norm = (t) => (t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const tm = async (path, params) => {
