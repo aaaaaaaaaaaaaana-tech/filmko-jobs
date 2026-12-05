@@ -19,11 +19,18 @@ def plain(v):
     if "mapValue" in v: return {k: plain(x) for k, x in (v["mapValue"].get("fields") or {}).items()}
     return None
 os.makedirs("work/cat", exist_ok=True)
+# المصدر الأول: tools/app_cfg.json في الريبو (مش بيتأثر بكوتا Firestore). Firestore احتياطي.
 cfg = None
+try:
+    cfg = json.load(open("tools/app_cfg.json")).get("cfg")
+    if cfg: print("app_cfg.json: latestCode=%s minCode=%s" % (cfg.get("latestCode"), cfg.get("minCode")))
+except Exception as e:
+    print("no tools/app_cfg.json:", str(e)[:60])
 try:
     u = "https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/config/app" % proj
     r = json.load(urllib.request.urlopen(urllib.request.Request(u, headers={"Authorization": "Bearer " + tok}), timeout=30))
-    cfg = {k: plain(v) for k, v in (r.get("fields") or {}).items()}
+    if not cfg:
+        cfg = {k: plain(v) for k, v in (r.get("fields") or {}).items()}
     print("config/app read: latestCode=%s minCode=%s" % (cfg.get("latestCode"), cfg.get("minCode")))
 except Exception as e:
     print("config/app read failed:", type(e).__name__, str(e)[:120])
