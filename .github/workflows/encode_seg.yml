@@ -70,6 +70,9 @@ jobs:
           mkdir -p work; SRC=work/src.bin
           # heartbeat: every 60 s, if the work folder grew (download or encode progress), refresh hb-<idx>.txt in the part
           # release. seg_watch cancels a slice only when no heartbeat moved for several minutes.
+          # لازم release اسمه part-<id> يكون موجود قبل النبض: gh release upload بيفشل لو الـrelease مش موجود،
+          # فكان النبض مايوصلش أبداً وseg_watch يلغي الشريحة عند 7 دقايق (مقيس: 46 إلغاء و0 مقطع مكتمل)
+          gh release view "part-$VID" >/dev/null 2>&1 || gh release create "part-$VID" -t "part $VID" -n "slices" >/dev/null 2>&1 || true
           ( last=-1; while true; do sleep 60; cur="$(du -sk work 2>/dev/null | cut -f1)"; if [ "$cur" != "$last" ]; then printf '%s %s\n' "$(date +%s)" "$cur" > "hb-$IDX.txt"; gh release upload "part-$VID" "hb-$IDX.txt" --clobber >/dev/null 2>&1 || true; last="$cur"; fi; done ) >/dev/null 2>&1 &
           . tools/dl.sh
           # أكوام بيبعت صفحة والرابط المباشر جواها بيخلص بعد دقايق: كل runner بيجيب رابطه الطازج

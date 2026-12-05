@@ -110,7 +110,11 @@ jobs:
                 if [ -n "$live" ]; then
                   hbt=0; hbu="$(printf '%s\n' "$HBL" | awk -v n="hb-$si.txt" '$1==n {print $2}' | sort | tail -n1)"; [ -n "$hbu" ] && hbt="$(date -d "$hbu" +%s 2>/dev/null || echo 0)"
                   # cancel only a slice whose folder has not grown for 7 min (no heartbeat), or one running over 60 min
-                  hung="$(printf '%s\n' "$live" | awk -v now="$now" -v hb="$hbt" '$2=="in_progress" { lp=$3; if (hb>lp) lp=hb; if ((now-lp)>420 || (now-$3)>3600) print $4" "$5 }')"
+                  # لو مفيش نبض خالص للشريحة (مفيش hb-<idx>) نديها 25 دقيقة قبل الإلغاء بدل 7،
+                  # عشان غياب النبض ممكن يكون عيب تسجيل مش تعليق حقيقي (مقيس: 46 إلغاء و0 مقطع مكتمل)
+                  has_hb="$(printf '%s\n' "$HBL" | awk -v n="hb-$si.txt" '$1==n' | wc -l)"
+                  lim=420; [ "${has_hb:-0}" -eq 0 ] && lim=1500
+                  hung="$(printf '%s\n' "$live" | awk -v now="$now" -v hb="$hbt" -v lim="$lim" '$2=="in_progress" { lp=$3; if (hb>lp) lp=hb; if ((now-lp)>lim || (now-$3)>3600) print $4" "$5 }')"
                   [ -n "$hung" ] || continue
                   while read -r rid ri; do [ -n "$rid" ] && ghx "$ri" run cancel "$rid" -R "${R[$ri]}" >/dev/null 2>&1 || true; done <<< "$hung"
                   echo "slice $si of $TAG: cancelled (no progress for 7 min)"; ACTIVE=$((ACTIVE>0?ACTIVE-1:0)); sleep 5
