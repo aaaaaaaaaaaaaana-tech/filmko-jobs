@@ -135,7 +135,7 @@ jobs:
             idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
             # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
             : > /tmp/livefilms
-            ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ); CUT12=$(date -u -d '-12 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=() ACC=()
+            ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-30 min' +%Y-%m-%dT%H:%M:%SZ); CUT12=$(date -u -d '-12 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=() ACC=()
             for i in "${!R[@]}"; do
               # ACTIVE = كل شرائح لسه شغالة فعلاً (in_progress/queued) مش اللي بدأت في آخر 12 دقيقة بس
               o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,conclusion,updatedAt,startedAt,createdAt -q '[ (map(select(.status!="completed"))|length), (map(select(.status=="completed" and .conclusion=="failure" and .updatedAt>"'"$CUT"'"))|length), (map(select(.conclusion=="success" and .updatedAt>"'"$CUT"'"))|length), (map(select(.status!="completed")|(.displayTitle//"")|select(.!="")|sub("^encode-seg ";"")|sub(" [0-9]+$";"")|sub("^v-";""))|group_by(.)|map("\(length):\(.[0])")|join(",")) ]|@tsv' 2>/dev/null || true)"
@@ -156,8 +156,9 @@ jobs:
             # Adel 17:46: 20 تشغيل متزامن لكل حساب، والمقاعد بتتحسب بالحسابات (4) مش بالمستودعات
             FULLCAP=$(( OWNERS * 20 )); [ "$FULLCAP" -lt 20 ] && FULLCAP=20
             # سقف الفشل ما ينزلش تحت 3 شرائح لكل حساب عشان فيلم واحد بـ12 شريحة يشتغل كامل
-            FLOOR=$(( OWNERS * 3 )); [ "$FLOOR" -lt 12 ] && FLOOR=12
-            if [ "$FAILS" -ge 2 ] && [ $((FAILS*10)) -gt "$OKS" ]; then SEGCAP=$FLOOR; else SEGCAP=$FULLCAP; fi
+            FLOOR=$(( OWNERS * 10 )); [ "$FLOOR" -lt 20 ] && FLOOR=20
+            # Adel 17:46: المقاعد تفضل مفتوحة — السقف ينزل بس لو الفشل غلب النجاح بفرق كبير (مش شريحة فشلت من 20 شغالة)
+            if [ "$FAILS" -ge 8 ] && [ $((FAILS*3)) -gt "$OKS" ]; then SEGCAP=$FLOOR; else SEGCAP=$FULLCAP; fi
             echo "active slices (all films): $ACTIVE (cap $SEGCAP, last20min ok=$OKS fail=$FAILS)"
             # Adel 17:04: فيلمين بالتوازي كحد أقصى، كل واحد كل شرائحه، والسقف 3 شرائح لكل حساب — الباقي يستنى
             # الطابور مرتب بالأكثر إنجازاً أولاً، فأول فيلمين فيه هما الأقرب للنشر
