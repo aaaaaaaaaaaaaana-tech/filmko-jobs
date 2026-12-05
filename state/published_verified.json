@@ -1,5 +1,5 @@
 {
- "verified_at": "2026-12-05T03:40:34.903Z",
+ "verified_at": "2026-12-05T04:48:25.823Z",
  "rule": "published = id present in live /cat/index.json OR in Firestore titles. moved.txt is a claim only.",
  "sources": {
   "moved": "ok",
@@ -7,11 +7,11 @@
   "firestore": "error:fs list titles: 429"
  },
  "counts": {
-  "moved_lines": 69,
+  "moved_lines": 70,
   "static_titles": 30,
   "firestore_titles": 0,
   "verified": 30,
-  "claimed_but_not_verified": 42,
+  "claimed_but_not_verified": 43,
   "verified_missing_from_static": 0,
   "verified_not_in_moved": 3
  },
@@ -89,6 +89,7 @@
   "akaab3bf9473",
   "akbb91818e76",
   "akc944581533",
+  "akca6a5d3b8fs01e004",
   "akfae46b921b"
  ],
  "verified_missing_from_static": [],
@@ -534,6 +535,13 @@
   },
   {
    "id": "akc944581533",
+   "moved": true,
+   "in_static": false,
+   "in_firestore": false,
+   "verified": false
+  },
+  {
+   "id": "akca6a5d3b8fs01e004",
    "moved": true,
    "in_static": false,
    "in_firestore": false,
