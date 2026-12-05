@@ -31,6 +31,7 @@ let idx = null;
 try { idx = JSON.parse(fs.readFileSync('work/cat/index.json', 'utf8')); console.log('index source: this run build'); } catch { idx = await get('index.json'); console.log('index source: live'); }
 if (!idx || !Array.isArray(idx.titles)) { console.log('index.json unreadable: nothing to fix'); process.exit(0); }
 const out = [];
+const dropped = [];
 let fixed = 0, looked = 0;
 for (const t of idx.titles) {
   const c = t?.d?._c;
@@ -54,14 +55,21 @@ for (const t of idx.titles) {
     story: String(s.story || fill.story || m.story || ''),
     tmdb: Number(s.tmdb || fill.tmdb || m.tmdb || 0),
   };
-  if (!name) { console.log('no seed for', t.id, '- left as is'); out.push(t); continue; }
+  // مفيش اسم معروف: العنوان ده هيفتح للمستخدم باسمه الخام (ak...) = عطل ظاهر.
+  // بنشيله من الفهرس النهاردة، وأول ما الاسم يتضاف في الـseed بيرجع تلقائيًا في أول تشغيل بعده.
+  if (!name) { console.log('no seed for', t.id, '- hidden from index until it has a real name'); dropped.push(t.id); continue; }
   delete next.published;
   out.push({ ...t, d: { ...t.d, _c: sealEnc(KEY, t.id, next) } });
   fixed++;
   console.log('fixed', t.id, '->', next.name, '|', next.type, '|', next.section, '|', next.year, '| poster', next.poster ? 'yes' : 'no');
 }
-if (!fixed) { console.log(`cat_fix_names: looked ${looked}, nothing to fix`); process.exit(0); }
+if (!fixed && !dropped.length) { console.log(`cat_fix_names: looked ${looked}, nothing to fix`); process.exit(0); }
 const res = { ...idx, titles: out, at: Date.now() };
+if (dropped.length) res.slides = (idx.slides || []).filter((s) => !dropped.includes(s));
 fs.mkdirSync('work/cat', { recursive: true });
 fs.writeFileSync('work/cat/index.json', JSON.stringify(res));
-console.log(`cat_fix_names: looked ${looked}, fixed ${fixed}, index rewritten (${out.length} titles)`);
+if (dropped.length) {
+  fs.writeFileSync('work/cat/hidden_no_name.json', JSON.stringify({ hidden: dropped, at: Date.now() }));
+  console.log('cat_fix_names: hidden_no_name', dropped.length, dropped.join(','));
+}
+console.log(`cat_fix_names: looked ${looked}, fixed ${fixed}, hidden ${dropped.length}, index rewritten (${out.length} titles)`);
