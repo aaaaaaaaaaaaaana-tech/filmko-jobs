@@ -135,14 +135,15 @@ jobs:
             idle=0; now=$(date +%s); echo "$(date -u +%H:%M:%S) watching: $(printf '%s\n' "$DETS" | wc -l) detached film(s)"
             # adaptive slice cap: 16 while the source is healthy, 8 as soon as slices fail (data errors) in the last 20 min
             : > /tmp/livefilms
-            ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ); CUT12=$(date -u -d '-12 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=()
+            ACTIVE=0; FAILS=0; OKS=0; CUT=$(date -u -d '-20 min' +%Y-%m-%dT%H:%M:%SZ); CUT12=$(date -u -d '-12 min' +%Y-%m-%dT%H:%M:%SZ); declare -A LOAD=() REM=() ACC=()
             for i in "${!R[@]}"; do
               # ACTIVE = كل شرائح لسه شغالة فعلاً (in_progress/queued) مش اللي بدأت في آخر 12 دقيقة بس
               o="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json status,conclusion,updatedAt,startedAt,createdAt -q '[ (map(select(.status!="completed"))|length), (map(select(.status=="completed" and .conclusion=="failure" and .updatedAt>"'"$CUT"'"))|length), (map(select(.conclusion=="success" and .updatedAt>"'"$CUT"'"))|length), (map(select(.status!="completed")|(.displayTitle//"")|select(.!="")|sub("^encode-seg ";"")|sub(" [0-9]+$";"")|sub("^v-";""))|group_by(.)|map("\(length):\(.[0])")|join(",")) ]|@tsv' 2>/dev/null || true)"
               set -- $o; a="${1:-0}"; f="${2:-0}"; k="${3:-0}"; case "$a$f$k" in *[!0-9]*) a=0; f=0; k=0 ;; esac
               for _t in $(printf '%s' "${4:-}" | tr ',' ' '); do case "$_t" in *:*) printf '%s\n' "$_t" >> /tmp/livefilms ;; esac; done
               ACTIVE=$((ACTIVE+a)); FAILS=$((FAILS+f)); OKS=$((OKS+k))
-              LOAD[$i]=$a   # حمل كل حساب مرة واحدة في الدورة (بدل استعلام لكل شريحة = 96×4 طلب كل دورة)
+              LOAD[$i]=$a   # حمل كل مستودع مرة واحدة في الدورة
+              _own="${R[$i]%%/*}"; ACC[${_own,,}]=$(( ${ACC[${_own,,}]:-0} + a ))   # (بدل استعلام لكل شريحة = 96×4 طلب كل دورة)
             done
             # حصة كل توكن: حساب قرب يخلص (أقل من 150 طلب) ما نبعتش عليه شرائح لحد ما يرجع
             for i in "${!R[@]}"; do
@@ -156,18 +157,9 @@ jobs:
             FLOOR=$(( ${#R[@]} * 3 )); [ "$FLOOR" -lt 12 ] && FLOOR=12
             if [ "$FAILS" -ge 2 ] && [ $((FAILS*10)) -gt "$OKS" ]; then SEGCAP=$FLOOR; else SEGCAP=$FULLCAP; fi
             echo "active slices (all films): $ACTIVE (cap $SEGCAP, last20min ok=$OKS fail=$FAILS)"
-            # Adel 17:05: فيلمين بالتوازي كحد أقصى، كل واحد كل شرائحه، والسقف 3 شرائح لكل حساب
-            # الاختيار: فيلم له شرائح شغالة دلوقتي وفي نفس الوقت في الطابور ياخد الأولوية (ما نسيبهوش في نص الطريق)، وبعده أول الطابور
+            # Adel 17:04: فيلمين بالتوازي كحد أقصى، كل واحد كل شرائحه، والسقف 3 شرائح لكل حساب — الباقي يستنى
+            # الطابور مرتب بالأكثر إنجازاً أولاً، فأول فيلمين فيه هما الأقرب للنشر
             FOCUSES=" "
-            if [ -s /tmp/livefilms ]; then
-              while read -r _n _v; do
-                [ -n "${_v:-}" ] || continue
-                printf '%s\n' "$DETS" | grep -q -- "det-$_v " || continue
-                case "$FOCUSES" in *" $_v "*) continue ;; esac
-                [ "$(printf '%s' "$FOCUSES" | wc -w)" -ge 2 ] && break
-                FOCUSES+="$_v "
-              done <<< "$(awk -F: '{s[$2]+=$1} END{for(f in s) print s[f]" "f}' /tmp/livefilms | sort -k1 -nr)"
-            fi
             while read -r _t _ts; do
               [ -n "${_t:-}" ] || continue
               _v="${_t#det-}"
@@ -262,7 +254,7 @@ jobs:
                   best=-1; bl=999999
                   for i in "${!R[@]}"; do
                     [ "${REM[$i]:-0}" -lt 150 ] && continue
-                    [ "${LOAD[$i]:-0}" -ge 3 ] && continue   # Adel 17:05: 3 شرائح لكل حساب كحد أقصى
+                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 3 ] && continue   # Adel 17:04: 3 شرائح لكل حساب كحد أقصى (بكل مستودعاته)
                     [ "$i" = 0 ] && [ "${#R[@]}" -ge 2 ] && continue
                     case "$badacc" in *" $i "*) continue ;; esac
                     n="${LOAD[$i]:-0}"
@@ -275,10 +267,12 @@ jobs:
                   for i in "${!R[@]}"; do
                     [ "${REM[$i]:-0}" -lt 150 ] && continue
                     [ "$i" = 0 ] && [ "${#R[@]}" -ge 2 ] && continue
+                    _ow="${R[$i]%%/*}"; [ "${ACC[${_ow,,}]:-0}" -ge 3 ] && continue
                     n="${LOAD[$i]:-0}"; [ "$n" -lt "$bl" ] && { bl=$n; best=$i; }
                   done
                 fi
-                [ "$best" -ge 0 ] || { echo "no account with API quota left: waiting"; sleep 60; continue; }
+                # مفيش حساب تحت سقف 3 شرائح أو مفيش كوتا: مش هنبعت حاجة في الدورة دي، الشرائح الشغالة تخلص الأول
+                [ "$best" -ge 0 ] || { echo "$TAG: no account under the 3-slice cap or out of API quota - this pass dispatches nothing more"; break; }
                 len="$sl"; [ "$si" -eq $((nseg-1)) ] && len=0
                 sa=(-f id="$vid" -f tag="$TAG" -f idx="$si" -f start="$((si*sl))" -f len="$len" -f qualities="$segq" -f bitrate1080="$sbr")
                 if [ -n "$url" ]; then sa+=(-f url="$url"); elif [ -n "$job" ]; then sa+=(-f job_id="$job" -f item_id="${item:-$vid}"); fi
@@ -289,6 +283,7 @@ jobs:
                   bi2=$(( (best + bi) % ${#R[@]} ))
                   if ghx "$bi2" workflow run encode_seg.yml -R "${R[$bi2]}" "${sa[@]}" >/dev/null 2>&1; then
                     ACTIVE=$((ACTIVE+1)); LOAD[$bi2]=$(( ${LOAD[$bi2]:-0} + 1 )); REM[$bi2]=$(( ${REM[$bi2]:-0} - 3 )); okd=1
+                    _ow="${R[$bi2]%%/*}"; ACC[${_ow,,}]=$(( ${ACC[${_ow,,}]:-0} + 1 ))
                     echo "slice $si of $TAG dispatched on #$bi2 (try ${TRY[$vid-$si]}, active $ACTIVE/$SEGCAP)"; break
                   fi
                 done
