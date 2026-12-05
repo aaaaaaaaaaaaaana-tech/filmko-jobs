@@ -68,6 +68,16 @@ jobs:
           GH_TOKEN="$MT" gh release view app-latest -R mostafaahmed-gif/filmko-mirror >/dev/null 2>&1 || GH_TOKEN="$MT" gh release create app-latest -R mostafaahmed-gif/filmko-mirror -t app-latest -n "Filmko APK (latest)" --prerelease || true
           GH_TOKEN="$MT" gh release upload app-latest /tmp/filmko.apk -R mostafaahmed-gif/filmko-mirror --clobber
           echo "uploaded: https://github.com/mostafaahmed-gif/filmko-mirror/releases/download/app-latest/filmko.apk"
+      - name: upload to HuggingFace (the worker's first /app.apk mirror)
+        continue-on-error: true
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -eu
+          [ -n "${HF_TOKEN:-}" ] || { echo "no HF token secret: skipped"; exit 0; }
+          pip install -q huggingface_hub
+          python3 -c "import os;from huggingface_hub import HfApi;HfApi(token=os.environ['HF_TOKEN']).upload_file(path_or_fileobj='/tmp/filmko.apk',path_in_repo='filmko.apk',repo_id='maser0000000/filmko-storage',repo_type='dataset');print('hf uploaded')"
+          echo "https://huggingface.co/datasets/maser0000000/filmko-storage/resolve/main/filmko.apk"
       - name: prove the live link matches what we built
         run: |
           set -eu
