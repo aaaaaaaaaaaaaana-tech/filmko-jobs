@@ -38,7 +38,8 @@ jobs:
           mapfile -t TOKS <<< "$X"
           for t in "${TOKS[@]}"; do
             [ -n "$t" ] || continue
-            OWN=$(GH_TOKEN="$t" gh api user -q .login 2>/dev/null); [ -n "$OWN" ] || { echo "token invalid, skipped"; continue; }
+            OWN=$(GH_TOKEN="$t" gh api user -q .login 2>/dev/null) || OWN=""
+            [ -n "$OWN" ] || { echo "token invalid, skipped"; continue; }
             GH_TOKEN="$t" gh api "repos/$OWN/filmko-slices" -q .full_name >/dev/null 2>&1 || GH_TOKEN="$t" gh repo create "$OWN/filmko-slices" --public --description worker >/dev/null || { echo "create failed $OWN"; continue; }
             sha="$(GH_TOKEN="$t" gh api "repos/$OWN/filmko-slices/contents/.github/workflows/encode_seg.yml" -q .sha 2>/dev/null || true)"
             args=(-f message="slice worker" -f content="$b64"); [ -n "$sha" ] && args+=(-f sha="$sha")
