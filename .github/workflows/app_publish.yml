@@ -8,6 +8,7 @@ on:
     inputs:
       ref: { description: "source branch", required: false, default: "wip-app-parts" }
       patch: { description: "patch file under tools/ (empty = publish the branch as-is)", required: false, default: "" }
+      publish: { description: "upload the built APK to the mirror/HF (false = build only, keep APK as artifact)", required: false, default: "true" }
 permissions:
   contents: read
 jobs:
@@ -62,6 +63,7 @@ jobs:
           cp "$APK" /tmp/filmko.apk
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"; echo "size=$SZ" >> "$GITHUB_OUTPUT"; echo "cert=$CERT" >> "$GITHUB_OUTPUT"
       - name: upload to the mirror release (the /filmko.apk redirect target)
+        if: ${{ inputs.publish != 'false' }}
         run: |
           set -eu
           [ -n "${MT:-}" ] || { echo "MOSTAFA_TOKEN missing"; exit 1; }
@@ -87,6 +89,7 @@ jobs:
           python3 -c "import os;from huggingface_hub import HfApi;HfApi(token=os.environ['HF_TOKEN']).upload_file(path_or_fileobj='/tmp/filmko.apk',path_in_repo='filmko.apk',repo_id='maser0000000/filmko-storage',repo_type='dataset');print('hf uploaded')"
           echo "https://huggingface.co/datasets/maser0000000/filmko-storage/resolve/main/filmko.apk"
       - name: prove the live link matches what we built
+        if: ${{ inputs.publish != 'false' }}
         run: |
           set -eu
           sleep 5
@@ -95,3 +98,7 @@ jobs:
           echo "downloaded sha256=$A built sha256=$B size=$(stat -c%s /tmp/dl.apk)"
           [ "$A" = "$B" ] || { echo "LIVE FILE DOES NOT MATCH THE BUILD"; exit 1; }
           echo "verified: the public link serves exactly this build"
+      - name: keep the built APK as an artifact (verification build)
+        if: ${{ inputs.publish == 'false' }}
+        uses: actions/upload-artifact@v4
+        with: { name: filmko-apk, path: /tmp/filmko.apk, if-no-files-found: error }
