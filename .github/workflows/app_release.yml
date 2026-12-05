@@ -52,6 +52,23 @@ jobs:
             echo "project $PR -> $code"
             [ "$code" = 200 ] || { echo "failed on $PR"; head -c 300 /tmp/o.json; exit 1; }
           done
+      - name: keep tools/app_cfg.json in sync with this release
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
+          set -u
+          # /cat/app.json بيتكتب من الملف ده في كل دورة catalog_add، فلازم يتحرك مع كل إصدار
+          # وإلا الصفحة والـQR هيفضلوا على قيمة قديمة.
+          BODY=$(jq -n --arg c "${{ inputs.latestCode }}" --arg n "${{ inputs.latestName }}" \
+            --arg mc "${{ inputs.minCode }}" --arg u "${{ inputs.apkUrl }}" --arg h "${{ inputs.apkSha256 }}" \
+            --arg sz "${{ inputs.apkSize }}" --arg ct "${{ inputs.certSha256 }}" --arg nt "${{ inputs.notesAr }}" \
+            '{cfg:{latestCode:($c|tonumber),latestName:$n,minCode:($mc|tonumber),apkUrl:$u,apkSha256:$h,apkSize:($sz|tonumber),certSha256:$ct,notesAr:$nt,apkUrls:[$u]}}')
+          CUR=$(gh api "repos/$GITHUB_REPOSITORY/contents/tools/app_cfg.json" --jq .sha 2>/dev/null || echo "")
+          if [ -z "$CUR" ]; then
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/tools/app_cfg.json" -f message="release ${{ inputs.latestCode }}: app_cfg" -f content="$(printf '%s' "$BODY" | base64 -w0)" >/dev/null && echo "app_cfg created"
+          else
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/tools/app_cfg.json" -f message="release ${{ inputs.latestCode }}: app_cfg" -f content="$(printf '%s' "$BODY" | base64 -w0)" -f sha="$CUR" >/dev/null && echo "app_cfg updated"
+          fi
       - name: self-heal (retry on latest main)
         if: failure()
         env:
