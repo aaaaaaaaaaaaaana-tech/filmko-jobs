@@ -94,30 +94,37 @@ jobs:
               if ! verify_src "" "$NEED"; then echo "piece failed verification, falling back to the origin"; rm -f "$SRC"; got=0; SEEK=1; fi
             else echo "piece download failed, falling back to the origin"; rm -f "work/src-$IDX.mkv"; fi
           fi
-          if [ "$got" != 1 ] && [ -n "${HOME_REPO:-}" ]; then echo "remote slice has no piece and no link access: failing so fetch re-plans"; exit 1; fi
           if [ "$got" != 1 ]; then
             if [ -z "$URL" ] && [ -n "$JOB_ID" ]; then
               QL="$(node tools/queue_link.mjs "$JOB_ID" "${ITEM_ID:-$VID}")" || { echo "cannot read link"; exit 1; }
               URL="$(printf '%s\n' "$QL" | sed -n 1p)"
             fi
             [ -n "$URL" ] || { echo "no url"; exit 1; }
-            while IFS= read -r u; do
-              [ -n "$u" ] || continue
-              rm -f "$SRC"
-              if aria2c -x16 -s16 -k1M -c --max-tries=5 --retry-wait=3 --timeout=30 --lowest-speed-limit=100K --file-allocation=none --summary-interval=60 --check-certificate=true ${REFERER:+--referer="$REFERER"} -d work -o src.bin "$u" && [ -s "$SRC" ]; then
-                if verify_src "$u" "$NEED"; then got=1; break; fi
-                echo "source failed verification, trying next"; rm -f "$SRC"; continue
-              fi
-            done < <(printf '%s\n' "$URL"; printf '%s\n' "${SOURCES:-}")
           fi
-          # أكوام بيدي صفحة والرابط المباشر جواها بيخلص بعد دقايق: كل شريحة بتحل لنكها بنفسها لحظة التنزيل.
+          # أكوام بيدي صفحة والرابط المباشر جواها بيخلص بعد دقايق: كل شريحة بتحل لنكها بنفسها.
           src_is_page() { printf '%s' "${1:-}" | grep -Eq 'akwam\.[a-z]+/(movie|series|episode)/'; }
           src_direct() { local html; html="$(curl -sL --max-time 45 --connect-timeout 10 -A "Mozilla/5.0" ${REFERER:+-e "$REFERER"} "$1" 2>/dev/null || true)"; printf '%s' "$html" | grep -oE 'https://s[0-9]+d[0-9]*\.dl365s\.com/download/[^"'"'"' <>]+\.mp4' | head -n1; }
-          if src_is_page "${URL:-}"; then
-            _d="$(src_direct "$URL")"
-            if [ -n "$_d" ]; then URL="$_d"; echo "fresh direct link resolved at download time"; else echo "could not resolve a direct link from the page"; fi
-          fi
-          [ "$got" = 1 ] || { echo "download failed"; exit 1; }
+          # ===== النطاق بدل الملف الكامل: كل شريحة بتقرا نطاقها من الرابط (HTTP range) =====
+          # قبل كده كل شريحة كانت بتنزّل الفيلم كامل (1.34GB × 16 شريحة) وده اللي كان بيحرق المكن.
+          tls_opt() { case "${1:-}" in *dl365s.com*) printf '%s' '-tls_verify 0' ;; *) printf '%s' '' ;; esac; }
+          MID=$(( START + LEN/2 ))
+          range_ok() { # $1 url — يفك إطار من منتصف النطاق المطلوب قبل الترميز
+            local t; t="$(tls_opt "$1")"
+            ffmpeg -nostdin -v error $t -ss "$MID" -t 2 -i "$1" -frames:v 1 -f null - >/dev/null 2>&1
+          }
+          got=0
+          for attempt in 1 2 3; do
+            if src_is_page "${URL:-}"; then
+              _d="$(src_direct "$URL")"
+              if [ -n "$_d" ]; then URL="$_d"; echo "fresh direct link $(printf '%s' "$_d" | cut -c1-90)"; else echo "could not resolve a direct link from the page"; sleep 3; continue; fi
+            fi
+            if range_ok "$URL"; then got=1; break; fi
+            echo "range verify failed (attempt $attempt): the range is not decodable"
+            sleep 3
+          done
+          [ "$got" = 1 ] || { echo "range not playable after 3 attempts"; exit 1; }
+          SRC="$URL"
+          echo "T_SEG_RANGE idx=$IDX start=$START len=$LEN mid=$MID host=$(printf '%s' "$URL" | sed -E 's#^https?://([^/]+).*#\1#')"
           H="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$SRC" | head -n1 | tr -d '\r')"
           W="$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$SRC" | head -n1 | tr -d '\r')"
           sf() {
@@ -140,9 +147,12 @@ jobs:
           done
           TIME=(); if [ "$SEEK" = 1 ]; then TIME=(-ss "$START"); [ "$LEN" -gt 0 ] && TIME+=(-t "$LEN"); fi
           echo "T_SEG_START $(date -u +%H:%M:%S) idx=$IDX start=$START len=$LEN q=$QUALS"
-          ffmpeg -nostdin -loglevel error -y "${TIME[@]}" -i "$SRC" -filter_complex "$FC" "${ARGS[@]}"
+          RX0="$(awk '{s+=$1} END{print s+0}' /sys/class/net/*/statistics/rx_bytes 2>/dev/null)"
+          ffmpeg -nostdin -loglevel error -y "${TIME[@]}" $(tls_opt "$SRC") -i "$SRC" -filter_complex "$FC" "${ARGS[@]}"
+          RX1="$(awk '{s+=$1} END{print s+0}' /sys/class/net/*/statistics/rx_bytes 2>/dev/null)"
+          echo "T_SEG_BYTES idx=$IDX pulled=$(( (${RX1:-0}-${RX0:-0}) / 1048576 ))MB"
           echo "T_SEG_DONE $(date -u +%H:%M:%S)"
-          rm -f "$SRC"
+          case "$SRC" in http*) ;; *) rm -f "$SRC" ;; esac
           TAG="part-$VID"
           for q in $QUALS; do gh release upload "$TAG" "work/seg-$q-$IDX.mp4" -R "$HR" --clobber & done
           wait
