@@ -189,6 +189,15 @@ fspatch() { # path jsonfields
 if [ -z "${DOC_PATH:-}" ]; then
   DOC_PATH="$(curl -sf -H "Authorization: Bearer $TOKEN" "$FS/pjstatus/$ID" | jq -r '.fields.docPath.stringValue // empty' 2>/dev/null || true)"
 fi
+# حلقة مسلسل: المعرّف نفسه بيقول العنوان والحلقة (akXXXXs01e001) — لو محدش حدد doc_path
+# (fetch بالإيد أو resume) بنستنبطه، وإلا لينكات الحلقة بتتكتب على مستند العمل نفسه وبتضيع من الفهرس
+if [ -z "${DOC_PATH:-}" ] && printf '%s' "$ID" | grep -Eq '^ak[0-9a-f]+s[0-9]+e[0-9]+$'; then
+  _ep_title="$(printf '%s' "$ID" | sed -E 's/^(ak[0-9a-f]+)s[0-9]+e[0-9]+$/\1/')"
+  _ep_part="$(printf '%s' "$ID" | sed -E 's/^ak[0-9a-f]+(s[0-9]+e[0-9]+)$/\1/')"
+  DOC_PATH="titles/$_ep_title/episodes/$_ep_part"
+  TITLE_ID="${TITLE_ID:-$_ep_title}"
+  echo "doc_path derived from the id: $DOC_PATH (an episode never writes on the title doc)"
+fi
 if [ -n "${DOC_PATH:-}" ]; then
   printf '%s' "$DOC_PATH" | grep -Eq '^titles/[a-zA-Z0-9]+/episodes/[a-zA-Z0-9]+$'     || { echo "ABORT: bad doc_path '$DOC_PATH' - GitHub release untouched"; exit 1; }
   TARGET_DOC="$DOC_PATH"
