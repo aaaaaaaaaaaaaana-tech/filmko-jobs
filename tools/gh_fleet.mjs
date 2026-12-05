@@ -47,7 +47,24 @@ try {
   }
   out.length = 0; out.push(...uniq);
   if (!out.length && process.env.GH_FLEET) out.push(...process.env.GH_FLEET.split('\n').map(x => x.trim()).filter(Boolean));
-  process.stdout.write(out.join('\n') + (out.length ? '\n' : ''));
+  // حساب ميت (موقوف/محذوف/التوكن اتلغي) مش أسطول: الشريحة بتتبعت له وبتفشل وبتضيّع وقت ومحدش بياخد باله.
+  // فحص حقيقي وقت القراءة، وكل سطر مرفوض بيتطبع في اللوج.
+  const alive = [];
+  for (const line of out) {
+    const [repo, tok] = line.split('|');
+    let code = 0;
+    try {
+      const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/encode_seg.yml`, {
+        headers: { Authorization: `Bearer ${tok}`, Accept: 'application/vnd.github+json' },
+      });
+      code = r.status;
+    } catch (e) {
+      code = -1;
+    }
+    if (code === 200) alive.push(line);
+    else console.error(`fleet: drop ${repo} (http ${code} - suspended or dead account)`);
+  }
+  process.stdout.write(alive.join('\n') + (alive.length ? '\n' : ''));
 } catch (e) {
   // Firestore unreadable (quota): fall back to the static fleet list from the GH_FLEET secret (owner/repo|token per line)
   const fb = (process.env.GH_FLEET || '').split('\n').map(x => x.trim()).filter(Boolean);
