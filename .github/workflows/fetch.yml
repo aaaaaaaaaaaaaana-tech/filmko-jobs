@@ -134,6 +134,21 @@ jobs:
               echo "resume=1 but no det-$VID plan — falling back to the normal download path"
             fi
           fi
+          # استئناف من غير لينك: det.json فيه اللينك مشفّر (p) — بنفكّه بالمفتاح بدل ما نضيع العنوان
+          # لما كل الشرائح تموت أو الأسطول يفشل. من غيره إعادة التشغيل كانت بتفشل "no url".
+          if [ -z "${URL:-}" ] && [ -n "${SEAL_KEY:-}" ] && [ -s /tmp/detp.json ]; then
+            _p="$(jq -r '.p // ""' /tmp/detp.json 2>/dev/null || true)"
+            if [ -n "$_p" ]; then
+              _j="$(printf '%s' "$_p" | openssl enc -d -aes-256-cbc -pbkdf2 -salt -pass env:SEAL_KEY -base64 -A 2>/dev/null || true)"
+              if [ -n "$_j" ]; then
+                URL="$(printf '%s' "$_j" | jq -r '.u // ""')"
+                SOURCES="$(printf '%s' "$_j" | jq -r '.s // ""')"
+                REFERER="$(printf '%s' "$_j" | jq -r '.r // ""')"
+                { printf '%s\n' "${URL:-}"; printf '%s\n' "${SOURCES:-}"; printf '%s\n' "${REFERER:-}"; } | _mask
+                echo "resume: recovered the sealed source link from det.json"
+              fi
+            fi
+          fi
           mkdir -p work
           # install only what the runner image does not already have (apt update + install costs ~18 s per run)
           if ! { command -v ffmpeg && command -v ffprobe && command -v aria2c; } >/dev/null 2>&1; then
