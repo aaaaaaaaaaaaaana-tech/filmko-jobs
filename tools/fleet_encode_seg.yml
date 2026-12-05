@@ -106,6 +106,13 @@ jobs:
               fi
             done < <(printf '%s\n' "$URL"; printf '%s\n' "${SOURCES:-}")
           fi
+          # أكوام بيدي صفحة والرابط المباشر جواها بيخلص بعد دقايق: كل شريحة بتحل لنكها بنفسها لحظة التنزيل.
+          src_is_page() { printf '%s' "${1:-}" | grep -Eq 'akwam\.[a-z]+/(movie|series|episode)/'; }
+          src_direct() { local html; html="$(curl -sL --max-time 45 --connect-timeout 10 -A "Mozilla/5.0" ${REFERER:+-e "$REFERER"} "$1" 2>/dev/null || true)"; printf '%s' "$html" | grep -oE 'https://s[0-9]+d[0-9]*\.dl365s\.com/download/[^"'"'"' <>]+\.mp4' | head -n1; }
+          if src_is_page "${URL:-}"; then
+            _d="$(src_direct "$URL")"
+            if [ -n "$_d" ]; then URL="$_d"; echo "fresh direct link resolved at download time"; else echo "could not resolve a direct link from the page"; fi
+          fi
           [ "$got" = 1 ] || { echo "download failed"; exit 1; }
           H="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$SRC" | head -n1 | tr -d '\r')"
           W="$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$SRC" | head -n1 | tr -d '\r')"

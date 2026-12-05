@@ -384,12 +384,15 @@ jobs:
               # لينك مباشر مؤكد قبل أي توزيع شرائح: شريحة من غير لينك = عشرات الوظائف تفشل "no url" وتحرق مكن
               # (المقيس: 12 شريحة فشلت no url في نفس اللحظة). مفيش لينك = منوزّعش خالص.
               if [ "$SKIP_DISP" != 1 ]; then
+                # الشرائح بتاخد رابط الصفحة وكل واحدة بتحل لنكها المباشر لحظة التنزيل —
+                # اللينك المباشر بيخلص في دقايق فمينفعش يتورّث لشريحة على حساب تاني (مقيس: 78KB صفحة خطأ).
+                IN_URL="${URL:-}"
                 if src_is_page "${URL:-}"; then
-                  echo "page link: resolving a fresh direct link before slicing"
+                  echo "page link: slices resolve their own fresh direct link at download time"
                   _dl="$(src_direct "$URL" "${REFERER:-https://akwam.ss/}")"
                   if [ -n "$_dl" ]; then URL="$_dl"; else echo "could not resolve a direct link from the page"; fi
                 fi
-                if [ -z "${URL:-}" ]; then
+                if [ -z "${IN_URL:-}" ]; then
                   echo "no direct link available: refusing to dispatch slices (they would fail no-url)"
                   pjstatus fetch failed link_dead "مفيش لينك مباشر للشرائح"
                   exit 1
