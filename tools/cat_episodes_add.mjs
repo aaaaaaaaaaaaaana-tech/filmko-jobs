@@ -26,6 +26,13 @@ if (fs.existsSync(dir)) {
     const eid = m[2];
     if (j.fields?.published && plain(j.fields.published) === false) continue;
     const row = { id: eid };
+    // الموسم والرقم من معرّف الحلقة (s01e006) لأن سجلات catadd مش فيها الحقول دي
+    const sm = eid.match(/^s(\d+)e(\d+)$/);
+    if (sm) {
+      row.season = Number(sm[1]);
+      row.number = Number(sm[2]);
+      row.name = Number(sm[1]) > 1 ? `الموسم ${Number(sm[1])} - الحلقة ${Number(sm[2])}` : `الحلقة ${Number(sm[2])}`;
+    }
     for (const [k, v] of Object.entries(j.fields || {})) {
       if (k === "published") continue;
       const pv = plain(v);
