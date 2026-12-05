@@ -40,6 +40,6 @@ jobs:
             if [ "${busy:-0}" -gt 0 ]; then echo "  a fetch for $id is already running, skipping"; continue; fi
             echo "  repairing: deleting the empty $tag and re-running fetch for $id"
             gh release delete "$tag" --cleanup-tag -y >/dev/null 2>&1 || true
-            gh workflow run fetch.yml -f id="$id" && echo "  fetch dispatched for $id" || echo "  fetch dispatch failed"
+            gh workflow run fetch.yml -f id="$id" -f resume=1 && echo "  resume dispatched for $id" || echo "  resume dispatch failed"
           done < /tmp/vtags.txt
           echo "v guard done"
