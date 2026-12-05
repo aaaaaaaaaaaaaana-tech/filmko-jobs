@@ -553,8 +553,8 @@ async function backupFresh(env) {
 export default {
   async scheduled(ev, env) {
     if (ev.cron === "* * * * *") {
-      // الفهرس كل دقيقة + الـfeeder (أمر عادل 5:50): الوركر هو المصدر الأساسي، والـtick احتياطي
-      try { await dispatchWf(env, "catalog_add.yml", { deploy: "true" }); } catch (e) {}
+      // الـfeeder كل دقيقة (أمر عادل 5:50). الفهرس بقى event-driven: publish_ext بيشغّل catalog_add
+      // بعد كل نشر، والكرون بتاع catalog_add كل 10 دقايق fallback. كل دقيقة كانت بتاكل ~650 تشغيل/يوم من كوتة Actions
       try { if (!(await guardBusy(env))) await dispatchWf(env, "akwam.yml", { mode: "auto" }); } catch (e) {}
       const s = await health(env);
       const prev = await env.STATE.get("health");
