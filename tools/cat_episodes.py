@@ -93,4 +93,22 @@ for tid in ids:
         made += 1
 print("episode files", made, "of", len(ids))
 
+# /cat/app.json = نسخة ثابتة من config/app بنفس القيم (الموقع وصفحات QR بتقرا منها)
+cfgdoc = fs("config/app")
+if cfgdoc:
+    def plain(v):
+        if "stringValue" in v: return v["stringValue"]
+        if "integerValue" in v: return int(v["integerValue"])
+        if "booleanValue" in v: return v["booleanValue"]
+        if "timestampValue" in v: return v["timestampValue"]
+        if "arrayValue" in v: return [plain(x) for x in (v["arrayValue"].get("values") or [])]
+        if "mapValue" in v: return {k: plain(x) for k, x in (v["mapValue"].get("fields") or {}).items()}
+        return None
+    cfg = {k: plain(v) for k, v in (cfgdoc.get("fields") or {}).items()}
+    open("work/cat/app.json", "w").write(json.dumps({"cfg": cfg}, separators=(",", ":"), ensure_ascii=False))
+    print("app.json latestCode=%s minCode=%s sha=%s" % (cfg.get("latestCode"), cfg.get("minCode"), str(cfg.get("apkSha256"))[:12]))
+else:
+    print("no config/app read - keeping the deployed app.json as is")
+    sys.exit(1)
+
 subprocess.check_call([sys.executable, "tools/catalog_deploy.py"])
