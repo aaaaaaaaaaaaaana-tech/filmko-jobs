@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       ref: { description: "source branch", required: false, default: "wip-app-parts" }
-      patch: { description: "patch file under tools/", required: false, default: "app_order_slides.patch" }
+      patch: { description: "patch file under tools/ (empty = publish the branch as-is)", required: false, default: "" }
 permissions:
   contents: read
 jobs:
@@ -62,6 +62,7 @@ jobs:
           cp "$APK" /tmp/filmko.apk
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"; echo "size=$SZ" >> "$GITHUB_OUTPUT"; echo "cert=$CERT" >> "$GITHUB_OUTPUT"
       - name: upload to the mirror release (the /filmko.apk redirect target)
+        continue-on-error: true
         run: |
           set -eu
           [ -n "${MT:-}" ] || { echo "MOSTAFA_TOKEN missing"; exit 1; }
