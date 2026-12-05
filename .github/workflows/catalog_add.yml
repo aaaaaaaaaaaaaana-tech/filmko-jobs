@@ -41,6 +41,14 @@ jobs:
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
         run: node tools/cat_fix_names.mjs
+      - name: add published titles that have media but are missing from the static index (moved.txt + live /cat, no Firestore)
+        env:
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+        run: |
+          mkdir -p moved
+          gh release download moved -R "$GITHUB_REPOSITORY" -p 'moved.txt' -D moved --clobber 2>/dev/null || echo "no moved release yet"
+          node tools/cat_index_from_moved.mjs moved/moved.txt
       - name: write /cat/k and /cat/m for every published title (static fallback, no Firestore)
         run: python3 tools/cat_km.py
       - name: write /cat/app.json from config/app (every deploy carries the live release values)
