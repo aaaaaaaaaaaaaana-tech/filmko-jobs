@@ -36,14 +36,14 @@ jobs:
           AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           BODY=$(jq -n --arg c "${{ inputs.latestCode }}" --arg n "${{ inputs.latestName }}" \
             --arg mc "${{ inputs.minCode }}" --arg u "${{ inputs.apkUrl }}" --arg h "${{ inputs.apkSha256 }}" \
-            --arg sz "${{ inputs.apkSize }}" --arg ct "${{ inputs.certSha256 }}" --arg nt "${{ inputs.notesAr }}" --arg at "$AT" \
+            --arg sz "${{ inputs.apkSize }}" --arg ct "${{ inputs.certSha256 }}" --arg nt "تحديث مهم" --arg na "${{ inputs.notesAr }}" --arg at "$AT" \
             --arg au "${{ inputs.apkUrls }}" '{
             fields: ({
               latestCode:{integerValue:$c}, latestName:{stringValue:$n}, minCode:{integerValue:$mc},
               apkUrl:{stringValue:$u}, apkSha256:{stringValue:$h}, apkSize:{integerValue:$sz},
-              certSha256:{stringValue:$ct}, notesAr:{stringValue:$nt}, at:{timestampValue:$at}}
+              certSha256:{stringValue:$ct}, notesAr:{stringValue:$nt}, notesAdminAr:{stringValue:$na}, at:{timestampValue:$at}}
             + (if ($au|length) > 0 then {apkUrls:{arrayValue:{values: ($au|split(",")|map({stringValue:.}))}}} else {} end))}')
-          MASK="updateMask.fieldPaths=latestCode&updateMask.fieldPaths=latestName&updateMask.fieldPaths=minCode&updateMask.fieldPaths=apkUrl&updateMask.fieldPaths=apkSha256&updateMask.fieldPaths=apkSize&updateMask.fieldPaths=certSha256&updateMask.fieldPaths=notesAr&updateMask.fieldPaths=at"
+          MASK="updateMask.fieldPaths=latestCode&updateMask.fieldPaths=latestName&updateMask.fieldPaths=minCode&updateMask.fieldPaths=apkUrl&updateMask.fieldPaths=apkSha256&updateMask.fieldPaths=apkSize&updateMask.fieldPaths=certSha256&updateMask.fieldPaths=notesAr&updateMask.fieldPaths=notesAdminAr&updateMask.fieldPaths=at"
           if [ -n "${{ inputs.apkUrls }}" ]; then MASK="$MASK&updateMask.fieldPaths=apkUrls"; fi
           for PR in "$PJS_PROJECT" "$P2"; do
             [ -n "$PR" ] || continue
@@ -61,8 +61,8 @@ jobs:
           # وإلا الصفحة والـQR هيفضلوا على قيمة قديمة.
           BODY=$(jq -n --arg c "${{ inputs.latestCode }}" --arg n "${{ inputs.latestName }}" \
             --arg mc "${{ inputs.minCode }}" --arg u "${{ inputs.apkUrl }}" --arg h "${{ inputs.apkSha256 }}" \
-            --arg sz "${{ inputs.apkSize }}" --arg ct "${{ inputs.certSha256 }}" --arg nt "${{ inputs.notesAr }}" \
-            '{cfg:{latestCode:($c|tonumber),latestName:$n,minCode:($mc|tonumber),apkUrl:$u,apkSha256:$h,apkSize:($sz|tonumber),certSha256:$ct,notesAr:$nt,apkUrls:[$u]}}')
+            --arg sz "${{ inputs.apkSize }}" --arg ct "${{ inputs.certSha256 }}" --arg nt "تحديث مهم" --arg na "${{ inputs.notesAr }}" \
+            '{cfg:{latestCode:($c|tonumber),latestName:$n,minCode:($mc|tonumber),apkUrl:$u,apkSha256:$h,apkSize:($sz|tonumber),certSha256:$ct,notesAr:$nt,notesAdminAr:$na,apkUrls:[$u]}}')
           CUR=$(gh api "repos/$GITHUB_REPOSITORY/contents/tools/app_cfg.json" --jq .sha 2>/dev/null || echo "")
           if [ -z "$CUR" ]; then
             gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/tools/app_cfg.json" -f message="release ${{ inputs.latestCode }}: app_cfg" -f content="$(printf '%s' "$BODY" | base64 -w0)" >/dev/null && echo "app_cfg created"

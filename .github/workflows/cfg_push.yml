@@ -51,8 +51,8 @@ jobs:
           . tools/pjstatus.sh
           _pjs_token || { echo "no token"; exit 1; }
           AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          BODY=$(jq --arg at "$AT" '{fields:{latestCode:{integerValue:(.latestCode|tostring)},latestName:{stringValue:.latestName},minCode:{integerValue:(.minCode|tostring)},apkUrl:{stringValue:.apkUrl},apkSha256:{stringValue:.apkSha256},apkSize:{integerValue:(.apkSize|tostring)},certSha256:{stringValue:.certSha256},notesAr:{stringValue:.notesAr},at:{timestampValue:$at},apkUrls:{arrayValue:{values:(.apkUrls|map({stringValue:.}))}}}}' /tmp/cfg.json)
-          MASK="updateMask.fieldPaths=latestCode&updateMask.fieldPaths=latestName&updateMask.fieldPaths=minCode&updateMask.fieldPaths=apkUrl&updateMask.fieldPaths=apkSha256&updateMask.fieldPaths=apkSize&updateMask.fieldPaths=certSha256&updateMask.fieldPaths=notesAr&updateMask.fieldPaths=at&updateMask.fieldPaths=apkUrls"
+          BODY=$(jq --arg at "$AT" '{fields:{latestCode:{integerValue:(.latestCode|tostring)},latestName:{stringValue:.latestName},minCode:{integerValue:(.minCode|tostring)},apkUrl:{stringValue:.apkUrl},apkSha256:{stringValue:.apkSha256},apkSize:{integerValue:(.apkSize|tostring)},certSha256:{stringValue:.certSha256},notesAr:{stringValue:.notesAr},notesAdminAr:{stringValue:(.notesAdminAr // "")},at:{timestampValue:$at},apkUrls:{arrayValue:{values:(.apkUrls|map({stringValue:.}))}}}}' /tmp/cfg.json)
+          MASK="updateMask.fieldPaths=latestCode&updateMask.fieldPaths=latestName&updateMask.fieldPaths=minCode&updateMask.fieldPaths=apkUrl&updateMask.fieldPaths=apkSha256&updateMask.fieldPaths=apkSize&updateMask.fieldPaths=certSha256&updateMask.fieldPaths=notesAr&updateMask.fieldPaths=notesAdminAr&updateMask.fieldPaths=at&updateMask.fieldPaths=apkUrls"
           code=$(curl -sS -o /tmp/o.json -w '%{http_code}' -X PATCH -H "Authorization: Bearer $_PJS_TOK" -H "Content-Type: application/json" "https://firestore.googleapis.com/v1/projects/$PJS_PROJECT/databases/(default)/documents/config/app?$MASK" -d "$BODY")
           echo "project $PJS_PROJECT -> $code"
           [ "$code" = 200 ] || { head -c 300 /tmp/o.json; exit 1; }
