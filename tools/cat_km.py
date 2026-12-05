@@ -73,12 +73,15 @@ if missing:
 # (حصل فعلاً: ak9ffc10589cs01e001 بقى k=200 وm=404 الساعة 14:19).
 ep_ids = set()
 edir = f"{CAT}/e"
+ep_rows = {}
 def _wids(d):
     out = set()
     for ep in (d or {}).get("eps") or []:
         for _kk, vv in ep.items():
             if isinstance(vv, str) and vv.startswith("flk://"):
-                out.add(vv.split("flk://", 1)[1].split("/", 1)[0])
+                w = vv.split("flk://", 1)[1].split("/", 1)[0]
+                out.add(w)
+                ep_rows.setdefault(w, ep)
     return out
 seen_e = set()
 if os.path.isdir(edir):
@@ -116,6 +119,21 @@ for wid in sorted(ep_ids):
     open(f"{CAT}/m/{wid}.json", "wb").write(b)
     ep_ok += 1
 print(f"episodes={len(ep_ids)} k/m={ep_ok} unpublished={ep_skip}")
+
+# e لكل حلقة منشورة: التطبيق بيطلب /cat/e/<episodeId>.json لما يفتح حلقة مباشرة.
+e_ok = e_gen = 0
+for wid in sorted(ep_ids):
+    if not os.path.exists(f"{CAT}/k/{wid}.json"):
+        continue
+    dest = f"{CAT}/e/{wid}.json"
+    b = get(f"{BASE}/cat/e/{wid}.json")
+    if b and b.lstrip()[:1] == b"{":
+        open(dest, "wb").write(b)
+        e_ok += 1
+    elif wid in ep_rows:
+        open(dest, "w").write(json.dumps({"v": 1, "eps": [ep_rows[wid]]}, ensure_ascii=False))
+        e_gen += 1
+print(f"episode e files={e_ok + e_gen} (copied={e_ok} generated={e_gen})")
 
 # الشرط اللي بيوقف النشر: أي id عنده k لازم يكون عنده m في نفس الدورة
 bad = []
