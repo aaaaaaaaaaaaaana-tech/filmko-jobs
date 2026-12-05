@@ -419,9 +419,9 @@ jobs:
               NACC=${#LIVE[@]}
               echo "fleet accounts in use: $NACC"
               # Adel 17:04: فيلمين بالتوازي كحد أقصى — لو فيه فيلمين عليهم شرائح شغالة، الفيلم ده يستنى دوره (seg_watch بيشغله لما يجي دوره)
-              _lf=""
-              for a_ in "${LIVE[@]}"; do _lf+="$(ghx "$a_" run list -R "${FLEET_R[$a_]}" -w encode_seg.yml -L 100 --json status,displayTitle -q '.[]|select(.status!="completed")|(.displayTitle//"")|sub("^encode-seg ";"")|sub(" [0-9]+$";"")|sub("^v-";"")' 2>/dev/null || true)"$'\n'; done
-              LIVEF="$(printf '%s\n' "$_lf" | awk -v v="$VID" 'NF && $0!=v && !seen[$0]++ {n++} END{print n+0}')"
+              _lf=""; _livemine=""
+              for a_ in "${LIVE[@]}"; do _o_="$(ghx "$a_" run list -R "${FLEET_R[$a_]}" -w encode_seg.yml -L 100 --json status,displayTitle -q '[.[]|select(.status!="completed")|(.displayTitle//"")]|.[]' 2>/dev/null || true)"; _lf+="$_o_"$'\n'; _livemine+="$_o_"$'\n'; done
+              LIVEF="$(printf '%s\n' "$_lf" | awk -v v="$VID" '{f=$0; sub("^encode-seg ";"",f); sub(" [0-9]+$";"",f); sub("^v-";"",f)} f!=v && !seen[f]++ {n++} END{print n+0}')"
               DEFER=0; [ "$LIVEF" -ge 6 ] && DEFER=1   # Adel 17:46: نملأ 80 مقعد = 6 أفلام × شرائحها كاملة
               echo "films with live slices: $LIVEF (this film excluded), defer=$DEFER"
               SLICE_ACC=()
@@ -481,6 +481,7 @@ jobs:
                 if [ "${DETACH:-0}" = 1 ]; then for a_ in "${LIVE[@]}"; do n_="$(ghx "$a_" run list -R "${FLEET_R[$a_]}" -w encode_seg.yml -L 100 --json status -q '[.[]|select(.status=="in_progress")]|length' 2>/dev/null || echo 0)"; case "$n_" in ''|*[!0-9]*) n_=0 ;; esac; ACT=$((ACT+n_)); done; fi
                 for ((si=0; si<NSEG; si++)); do
                   if printf '%s\n' "$HAVE0" | grep -qx "done-$si.txt"; then echo "  slice $si already finished, not re-dispatched"; disp=$((disp+1)); seg_dt[$si]=$(date +%s)
+                  elif printf '%s\n' "$_livemine" | grep -qE "encode-seg (v-)?$VID $si$"; then echo "  slice $si already has a live run, not re-dispatched"; disp=$((disp+1)); seg_dt[$si]=0
                   elif [ "$DEFER" = 1 ]; then echo "  slice $si left for seg_watch (6 films already in flight)"; disp=$((disp+1)); seg_dt[$si]=0
                   elif all_at_cap; then echo "  slice $si left for seg_watch (20 per-account cap reached)"; disp=$((disp+1)); seg_dt[$si]=0
                   elif [ "${DETACH:-0}" = 1 ] && [ "$ACT" -ge "$SEGCAP" ]; then echo "  slice $si left for seg_watch (slice cap $SEGCAP, $ACT active)"; disp=$((disp+1)); seg_dt[$si]=0

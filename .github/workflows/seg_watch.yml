@@ -228,6 +228,12 @@ jobs:
               for i in "${!R[@]}"; do
                 RUNS+="$(ghx "$i" run list -R "${R[$i]}" -w encode_seg.yml -L 100 --json databaseId,displayTitle,status,createdAt,startedAt -q '.[]|select(.displayTitle|test("encode-seg '"$TAG"' "))|"\(.displayTitle|split(" ")|last) \(.status) \((if ((.startedAt//"")=="") then .createdAt else .startedAt end)|fromdateiso8601) \(.databaseId) '"$i"' \(.conclusion//"")"' 2>/dev/null || true)"$'\n'
               done
+              # Adel 17:53: ممنوع نبعت شريحة ليها run شغال بالفعل — التكرار بيلغي اللي قبله في الطابور وبيضيع الشغل
+              _nlive=$(printf '%s\n' "$RUNS" | awk 'NF && $2 ~ /^(in_progress|queued|pending|requested|waiting)$/' | wc -l)
+              if [ "$_nlive" -ge $(( nseg - nd )) ] && [ $(( nseg - nd )) -gt 0 ]; then
+                echo "$TAG: $_nlive live slice run(s) already cover the $(( nseg - nd )) missing - not sending duplicates"
+                continue
+              fi
               for ((si=0; si<nseg; si++)); do
                 printf '%s\n' "$have" | grep -qx "done-$si.txt" && continue
                 [ "${TRY[$vid-$si]:-0}" -ge 6 ] && continue
