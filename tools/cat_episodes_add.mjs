@@ -42,10 +42,23 @@ if (fs.existsSync(dir)) {
     eps.get(tid).push(row);
   }
 }
+// دمج مع اللي موجود: سجلات catadd بقت مصدر جزئي (بتتقلم من الـrelease)، فلو بنينا الملف من السجلات بس
+// بتختفي حلقات منشورة نزلت قبل وجود السجلات (حصل مع "حب أسود": 44 حلقة بقت 2).
+const live = async (tid) => {
+  for (const u of [`https://${process.env.SITE || "filmko-main"}.web.app/cat/e/${tid}.json`, `${out}/${tid}.json`]) {
+    try { const r = await fetch(u, { headers: { "Cache-Control": "no-cache" } }); if (r.ok) return await r.json(); } catch {}
+  }
+  return null;
+};
 let n = 0, total = 0;
 for (const [tid, list] of eps) {
-  list.sort((a, b) => (a.season - b.season) || (a.number - b.number));
-  fs.writeFileSync(path.join(out, tid + ".json"), JSON.stringify({ v: 1, eps: list }));
-  n++; total += list.length;
+  const prevE = await live(tid);
+  const byId = new Map();
+  for (const row of (prevE?.eps || [])) if (row && row.id) byId.set(row.id, row);
+  for (const row of list) byId.set(row.id, { ...(byId.get(row.id) || {}), ...row });
+  const merged = [...byId.values()];
+  merged.sort((a, b) => ((a.season || 0) - (b.season || 0)) || ((a.number || 0) - (b.number || 0)));
+  fs.writeFileSync(path.join(out, tid + ".json"), JSON.stringify({ v: 1, eps: merged }));
+  n++; total += merged.length;
 }
 console.log("episode files", n, "episodes", total);

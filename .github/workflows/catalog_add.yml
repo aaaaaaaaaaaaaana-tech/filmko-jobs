@@ -4,6 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       deploy: { description: "deploy to Hosting", required: false, default: "true" }
+      e_repair:
+        description: "title ids (comma) whose /cat/e must be rebuilt from the existing k files, no Firestore"
+        required: false
+        default: ""
       selftest: { description: "add the synthetic test entry from tools/cat_test (never with deploy)", required: false, default: "false" }
   schedule:
     - cron: "3,13,23,33,43,53 * * * *"
@@ -37,6 +41,9 @@ jobs:
         with: { name: cat-build, path: work/cat, if-no-files-found: ignore }
       - name: write /cat/e/<titleId>.json from the catadd records
         run: node tools/cat_episodes_add.mjs
+      - name: rebuild /cat/e for named titles from the k files we already hold (no Firestore)
+        if: ${{ inputs.e_repair != '' }}
+        run: python3 tools/cat_e_from_k.py $(printf '%s' "${{ inputs.e_repair }}" | tr ',' ' ')
       - name: repair placeholder names (name = the id) from the guard seed + TMDb, no Firestore
         env:
           TMDB_KEY: ${{ secrets.TMDB_KEY }}
