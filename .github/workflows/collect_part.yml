@@ -17,6 +17,7 @@ jobs:
       GH_FLEET: ${{ secrets.GH_FLEET }}
       ID: ${{ inputs.id }}
     steps:
+      - uses: actions/checkout@v4
       - name: collect assets from fleet repos into part-$ID here
         run: |
           set -u
@@ -36,6 +37,6 @@ jobs:
           done < /tmp/f.txt
           if [ "$got" != 1 ]; then echo "no assets found in any fleet repo for $T"; exit 1; fi
           ls work | wc -l
-          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" -t "$T" -n "slices" >/dev/null 2>&1
-          gh release upload "$T" work/* --clobber >/dev/null 2>&1
+          gh release view "$T" >/dev/null 2>&1 || { gh release create "$T" -t "$T" -n "slices" || { echo "create $T failed"; exit 1; }; }
+          gh release upload "$T" work/* --clobber || { echo "upload to $T failed"; exit 1; }
           echo "part release now has: $(gh release view "$T" --json assets -q '.assets|length') assets"
