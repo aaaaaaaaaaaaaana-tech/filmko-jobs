@@ -1,0 +1,41 @@
+name: collect part
+run-name: collect part ${{ inputs.id }}
+# يجمع أصول part-<id> من حسابات الأسطول (الشرائح بتترفع على ريبو الحساب) ويحطها في part-<id>
+# على المستودع الرئيسي، عشان enc/publish يشتغلوا عادي. من غير ما يطبع أي توكن.
+on:
+  workflow_dispatch:
+    inputs:
+      id: { description: "video id (part-<id>)", required: true }
+permissions:
+  contents: write
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      GH_FLEET: ${{ secrets.GH_FLEET }}
+      ID: ${{ inputs.id }}
+    steps:
+      - name: collect assets from fleet repos into part-$ID here
+        run: |
+          set -u
+          T="part-$ID"; mkdir -p work; got=0
+          printf '%s' "${GH_FLEET:-}" > /tmp/f.txt
+          while IFS='|' read -r fr ft; do
+            [ -n "${ft:-}" ] || continue
+            echo "::add-mask::$ft"
+            n=$(GH_TOKEN="$ft" gh release view "$T" -R "$fr" --json assets -q '.assets|length' 2>/dev/null || echo 0)
+            echo "check $fr: assets=${n:-0}"
+            [ "${n:-0}" -gt 0 ] || continue
+            if GH_TOKEN="$ft" gh release download "$T" -R "$fr" -D work --clobber >/dev/null 2>&1; then
+              echo "downloaded $n assets from $fr"; got=1
+            else
+              echo "download failed from $fr"
+            fi
+          done < /tmp/f.txt
+          if [ "$got" != 1 ]; then echo "no assets found in any fleet repo for $T"; exit 1; fi
+          ls work | wc -l
+          gh release view "$T" >/dev/null 2>&1 || gh release create "$T" -t "$T" -n "slices" >/dev/null 2>&1
+          gh release upload "$T" work/* --clobber >/dev/null 2>&1
+          echo "part release now has: $(gh release view "$T" --json assets -q '.assets|length') assets"
