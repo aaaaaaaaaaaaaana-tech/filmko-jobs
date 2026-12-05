@@ -21,7 +21,7 @@ for (const a of adds) {
   const f = plainOf(a.fields), tid = a.title, isEp = /^titles\/[^/]+\/episodes\/[^/]+$/.test(a.doc), createdAt = a.ts * 1000 + 864000000;
   const oldk = await get(`k/${a.id}.json`);
   if (!(oldk && oldk.vm && oldk.vk)) { put(`k/${a.id}.json`, { vm: a.vm, vk: { k: a.k, at: a.ts * 1000 } }); nk++; }
-  const s = seed[tid];
+  const s = seed[tid] || a.tseed;
   if (isEp) {
     const epId = a.doc.split('/').pop();
     const ef = epFiles[tid] || (epFiles[tid] = (await get(`e/${tid}.json`)) || { eps: [] });

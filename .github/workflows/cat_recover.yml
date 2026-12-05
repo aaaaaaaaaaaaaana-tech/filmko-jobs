@@ -1,0 +1,46 @@
+name: cat recover
+run-name: cat recover (published works missing from the static catalog)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: cat-recover
+  cancel-in-progress: false
+jobs:
+  rec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      XTRA: ${{ secrets.GH_EXTRA }}
+      RD1: ${{ secrets.GH_RD1 }}
+      RD2: ${{ secrets.GH_RD2 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: ids published (moved.txt of every account) and not yet in the live static catalog
+        run: |
+          : > /tmp/moved_all.txt
+          gh release download moved -R "$GITHUB_REPOSITORY" -p moved.txt -O /tmp/m.txt --clobber >/dev/null 2>&1 && cat /tmp/m.txt >> /tmp/moved_all.txt
+          for t in "$RD1" "$RD2" $XTRA; do
+            [ -n "$t" ] || continue; echo "::add-mask::$t"
+            o=$(GH_TOKEN="$t" gh api user -q .login 2>/dev/null) || continue
+            GH_TOKEN="$t" gh release download moved -R "$o/filmko-pipeline" -p moved.txt -O /tmp/m.txt --clobber >/dev/null 2>&1 && cat /tmp/m.txt >> /tmp/moved_all.txt
+          done
+          curl -s "https://filmko-main.web.app/cat/index.json?x=$(date +%s)" | jq -r '.titles[].id' > /tmp/catids.txt
+          sort -u /tmp/moved_all.txt | grep -E '^ak[0-9a-f]{10}' | while read -r id; do grep -qxF "${id:0:12}" /tmp/catids.txt || echo "$id"; done > /tmp/ids.txt
+          echo "to recover: $(wc -l < /tmp/ids.txt) (catalog has $(wc -l < /tmp/catids.txt) titles)"
+      - name: rebuild catadd files from Firestore (retries through 429)
+        run: node tools/cat_recover.mjs /tmp/ids.txt /tmp/catadd_new
+      - name: upload to the catadd feed and run catalog_add
+        run: |
+          n=$(ls /tmp/catadd_new 2>/dev/null | wc -l); echo "files: $n"
+          [ "$n" -gt 0 ] || exit 0
+          gh release view catadd -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create catadd -R "$GITHUB_REPOSITORY" -t catadd -n "static catalog feed" --prerelease >/dev/null
+          for f in /tmp/catadd_new/catadd-*.json; do gh release upload catadd "$f" -R "$GITHUB_REPOSITORY" --clobber >/dev/null && echo "uploaded $(basename $f)"; done
+          gh workflow run catalog_add.yml -R "$GITHUB_REPOSITORY"
