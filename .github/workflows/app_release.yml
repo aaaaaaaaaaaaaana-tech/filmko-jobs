@@ -69,6 +69,16 @@ jobs:
           else
             gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/tools/app_cfg.json" -f message="release ${{ inputs.latestCode }}: app_cfg" -f content="$(printf '%s' "$BODY" | base64 -w0)" -f sha="$CUR" >/dev/null && echo "app_cfg updated"
           fi
+          # release_cfg.json is the second source of truth: cfg_push reads it and rewrites /cat/app.json.
+          # It stayed on 149 after 150 shipped, so cfg_push kept restoring 149 over the live 150 (05:51).
+          # Both files move together from now on.
+          RCFG=$(jq -c '.cfg' <<<"$BODY")
+          RCUR=$(gh api "repos/$GITHUB_REPOSITORY/contents/tools/release_cfg.json" --jq .sha 2>/dev/null || echo "")
+          if [ -z "$RCUR" ]; then
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/tools/release_cfg.json" -f message="release ${{ inputs.latestCode }}: release_cfg" -f content="$(printf '%s' "$RCFG" | base64 -w0)" >/dev/null && echo "release_cfg created"
+          else
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/tools/release_cfg.json" -f message="release ${{ inputs.latestCode }}: release_cfg" -f content="$(printf '%s' "$RCFG" | base64 -w0)" -f sha="$RCUR" >/dev/null && echo "release_cfg updated"
+          fi
       - name: self-heal (retry on latest main)
         if: failure()
         env:
