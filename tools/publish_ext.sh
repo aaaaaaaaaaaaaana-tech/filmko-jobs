@@ -24,6 +24,24 @@ command -v gh >/dev/null && command -v jq >/dev/null \
 . "$SCRIPT_DIR/pjstatus.sh" 2>/dev/null || true
 pjstatus publish_ext running
 
+# The guard builds a work on whichever fleet account it picks, so $TAG is often NOT on this repo.
+# Find the account that holds it before anything else, and work against that repo from here on.
+if ! gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+  if [ -n "${GH_RD1:-}${GH_RD2:-}${GH_EXTRA:-}" ] && [ -f "$SCRIPT_DIR/accts.sh" ]; then
+    bash "$SCRIPT_DIR/accts.sh" >/dev/null 2>&1 || true
+  fi
+  if [ -s /tmp/accts.txt ]; then
+    while IFS='|' read -r arepo atok; do
+      [ -n "$arepo" ] || continue
+      [ "${arepo,,}" = "${REPO,,}" ] && continue
+      if GH_TOKEN="$atok" gh release view "$TAG" -R "$arepo" >/dev/null 2>&1; then
+        echo "release $TAG lives on $arepo: publishing from there"
+        REPO="$arepo"; GH_TOKEN="$atok"; export GH_TOKEN
+        break
+      fi
+    done < /tmp/accts.txt
+  fi
+fi
 rm -rf work && mkdir work && cd work
 gh release download "$TAG" -R "$REPO" -p "$ID-*.flk" -p "$ID.key" -p "$ID.key2" -p "$ID.mirrors.json" --clobber
 shopt -s nullglob

@@ -40,6 +40,9 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
       MIN_COPIES: ${{ inputs.min_copies }}
       REPO: ${{ github.repository }}
+      GH_RD1: ${{ secrets.GH_RD1 }}
+      GH_RD2: ${{ secrets.GH_RD2 }}
+      GH_EXTRA: ${{ secrets.GH_EXTRA }}
       # الفهرس الثابت واحد للمستخدمين كلهم: النشر من أي حساب تابع لازم يغذّي catadd بتاع المستودع الرئيسي
       CATADD_REPO: ${{ vars.CATADD_REPO || 'aaaaaaaaaaaaaana-tech/filmko-jobs' }}
       NAME: ${{ inputs.name }}
