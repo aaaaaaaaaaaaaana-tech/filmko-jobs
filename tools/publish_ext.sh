@@ -345,8 +345,8 @@ if [ "${DRY_RUN:-1}" != 1 ] && [ -n "${KFIN:-}" ] && { [ -n "${DOC_PATH:-}" ] &&
   jq -n --arg id "$ID" --arg doc "$TARGET_DOC" --arg title "$PARENT_TITLE" --argjson fields "$fields" --slurpfile vm mirrors_merged.json --arg k "$KFIN" --argjson ts "$(date +%s)" --arg nm "${NAME:-}" --arg kind "$catadd_kind" \
     '{id:$id,doc:$doc,title:$title,fields:$fields,vm:$vm[0],k:$k,ts:$ts}
      + (if $nm != "" then {tseed:{id:$title,type:$kind,section:(if $kind == "series" then "ar_series" else "ar_movie" end),name:$nm,poster:"",year:""}} else {} end)' > "catadd-$ID.json" \
-  && { gh release view catadd -R "$REPO" >/dev/null 2>&1 || gh release create catadd -R "$REPO" -t catadd -n "static catalog feed" --prerelease >/dev/null 2>&1 || true; } \
-  && for i in 1 2 3; do gh release upload catadd "catadd-$ID.json" -R "$REPO" --clobber >/dev/null 2>&1 && { catadd_ok=1; echo "catadd-$ID.json uploaded (static catalog feed)"; gh workflow run catalog_add.yml -R "$REPO" >/dev/null 2>&1 || true; break; }; sleep 5; done \
+  && { gh release view catadd -R "$CATADD_REPO" >/dev/null 2>&1 || gh release create catadd -R "$CATADD_REPO" -t catadd -n "static catalog feed" --prerelease >/dev/null 2>&1 || true; } \
+  && for i in 1 2 3; do gh release upload catadd "catadd-$ID.json" -R "$CATADD_REPO" --clobber >/dev/null 2>&1 && { catadd_ok=1; echo "catadd-$ID.json uploaded (static catalog feed -> $CATADD_REPO)"; gh workflow run catalog_add.yml -R "$CATADD_REPO" >/dev/null 2>&1 || true; break; }; sleep 5; done \
   || echo "WARN: catalog feed for $ID not uploaded"
 fi
 # structural guard (Adel 02:35): a work counts as published only when BOTH sides hold it. Firestore was written above; if the static feed upload failed, stop BEFORE moved.txt so the work is retried (redo queue) and never exists on one side only.
