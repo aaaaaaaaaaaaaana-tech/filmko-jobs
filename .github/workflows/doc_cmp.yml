@@ -1,0 +1,19 @@
+name: doc cmp
+run-name: doc cmp ${{ inputs.ids }}
+on:
+  workflow_dispatch:
+    inputs:
+      ids: { description: "space separated title ids", required: true }
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: cmp
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          SEAL_KEY: ${{ secrets.SEAL_KEY }}
+        run: node tools/doc_cmp.mjs ${{ inputs.ids }}
