@@ -1,0 +1,66 @@
+name: cat names from fs
+run-name: cat names from fs (${{ inputs.ids }})
+on:
+  workflow_dispatch:
+    inputs:
+      ids: { description: "title ids (comma) whose name must be pulled from Firestore into the seed", required: true }
+permissions:
+  contents: write
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: pull names from Firestore into tools/cat_seed_auto.json
+        run: |
+          python3 - "${{ inputs.ids }}" <<'PY'
+          import json, os, sys, base64, subprocess, time, urllib.request, urllib.error, urllib.parse
+          ids=[x.strip() for x in sys.argv[1].split(',') if x.strip()]
+          sa=json.loads(os.environ["FIREBASE_SA"]); proj=sa.get("project_id") or "filmko-main"
+          b=lambda x: base64.urlsafe_b64encode(x).rstrip(b"=")
+          now=int(time.time()); h=b(b'{"alg":"RS256","typ":"JWT"}')
+          p=b(json.dumps({"iss":sa["client_email"],"scope":"https://www.googleapis.com/auth/datastore",
+                          "aud":"https://oauth2.googleapis.com/token","iat":now,"exp":now+3600}).encode())
+          open("/tmp/k.pem","w").write(sa["private_key"])
+          sig=b(subprocess.check_output(["openssl","dgst","-sha256","-sign","/tmp/k.pem"],input=h+b"."+p)); os.remove("/tmp/k.pem")
+          tok=json.load(urllib.request.urlopen(urllib.request.Request("https://oauth2.googleapis.com/token",
+              urllib.parse.urlencode({"grant_type":"urn:ietf:params:oauth:grant-type:jwt-bearer",
+                                      "assertion":(h+b"."+p+b"."+sig).decode()}).encode())))["access_token"]
+          def plain(v):
+              if "stringValue" in v: return v["stringValue"]
+              if "integerValue" in v: return int(v["integerValue"])
+              if "booleanValue" in v: return v["booleanValue"]
+              if "timestampValue" in v: return v["timestampValue"]
+              if "mapValue" in v: return {k: plain(x) for k,x in (v["mapValue"].get("fields") or {}).items()}
+              if "arrayValue" in v: return [plain(x) for x in (v["arrayValue"].get("values") or [])]
+              return None
+          seed=[]
+          try: seed=json.load(open("tools/cat_seed_auto.json"))
+          except Exception: seed=[]
+          by={t["id"]: t for t in seed if isinstance(t,dict) and t.get("id")}
+          for tid in ids:
+              u="https://firestore.googleapis.com/v1/projects/%s/databases/(default)/documents/titles/%s"%(proj,tid)
+              t0=time.strftime("%H:%M:%SZ",time.gmtime())
+              try:
+                  r=urllib.request.urlopen(urllib.request.Request(u,headers={"Authorization":"Bearer "+tok}),timeout=30)
+                  d=json.loads(r.read()); f={k:plain(v) for k,v in (d.get("fields") or {}).items()}
+                  name=str(f.get("name") or f.get("title") or "").strip()
+                  print("FS %s HTTP 200 at %s name=%r type=%r section=%r year=%r" % (tid,t0,name,f.get("type"),f.get("section"),f.get("year")))
+                  if name and name!=tid:
+                      by[tid]={"id":tid,"name":name,"type":f.get("type") or "","section":f.get("section") or "","year":f.get("year") or "","tmdb":f.get("tmdb") or ""}
+              except urllib.error.HTTPError as e:
+                  print("FS %s HTTP %s at %s" % (tid,e.code,t0))
+          out=list(by.values())
+          json.dump(out,open("tools/cat_seed_auto.json","w"),ensure_ascii=False,indent=1)
+          print("seed entries:",len(out))
+          PY
+      - name: commit the seed so the next catalog_add restores the titles
+        run: |
+          git config user.email ops@filmko && git config user.name filmko
+          if git diff --quiet -- tools/cat_seed_auto.json; then echo "seed unchanged"; else
+            git add tools/cat_seed_auto.json && git commit -qm "seed: names pulled from Firestore for ${{ inputs.ids }}" && git push -q origin HEAD:main && echo pushed
+          fi
