@@ -119,7 +119,13 @@ jobs:
               [ -n "$dtag" ] || continue
               vid="${dtag#det-}"; TAG="v-$vid"
               if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already published: dropping $dtag"; gh release delete "$dtag" --cleanup-tag -y >/dev/null 2>&1 || true; continue; fi
-              if [ $(( now - dts )) -gt 14400 ]; then echo "$dtag older than 4h: dropping"; gh release delete "$dtag" --cleanup-tag -y >/dev/null 2>&1 || true; continue; fi
+              if [ $(( now - dts )) -gt 14400 ]; then
+                # Adel 16:00: ممنوع مسح العلامة وفيلم لسه بيتعمل — نتحقق إن مفيش شريحة شغالة قبل الحذف
+                _lv="$(gh run list -w encode_seg.yml -L 100 --json status,displayTitle -q "[.[]|select(.status!=\"completed\")|select(.displayTitle|contains(\"$vid\"))]|length" 2>/dev/null || echo 0)"
+                case "$_lv" in ''|*[!0-9]*) _lv=0 ;; esac
+                if [ "${_lv:-0}" -gt 0 ]; then echo "$dtag older than 4h but $_lv slice run(s) still alive: keeping it"; continue; fi
+                echo "$dtag older than 4h: dropping"; gh release delete "$dtag" --cleanup-tag -y >/dev/null 2>&1 || true; continue
+              fi
               gh release download "$dtag" -R "$MAIN" -p det.json -O "/tmp/d-$vid.json" --clobber 2>/tmp/dl.err || { echo "$dtag: det.json download failed: $(head -c 200 /tmp/dl.err) | api: $(gh api "repos/$MAIN/releases/tags/$dtag" 2>&1 | head -c 200) | whoami: $(gh api repos/$MAIN/releases?per_page=100 -q '[.[]|select(.tag_name==\"'"$dtag"'\")|.draft]|@csv' 2>&1 | head -c 80)"; continue; }
               nseg="$(jq -r .nseg "/tmp/d-$vid.json")"; sl="$(jq -r .sl "/tmp/d-$vid.json")"
               segq="$(jq -r .segq "/tmp/d-$vid.json")"; sbr="$(jq -r .sbr "/tmp/d-$vid.json")"
