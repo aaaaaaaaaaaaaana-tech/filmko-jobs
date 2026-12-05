@@ -377,6 +377,21 @@ jobs:
                 [ "${#LIVE[@]}" -ge 1 ] || LIVE=(0)
                 SKIP_DISP=1
               fi
+              # لينك مباشر مؤكد قبل أي توزيع شرائح: شريحة من غير لينك = عشرات الوظائف تفشل "no url" وتحرق مكن
+              # (المقيس: 12 شريحة فشلت no url في نفس اللحظة). مفيش لينك = منوزّعش خالص.
+              if [ "$SKIP_DISP" != 1 ]; then
+                if src_is_page "${URL:-}"; then
+                  echo "page link: resolving a fresh direct link before slicing"
+                  _dl="$(src_direct "$URL" "${REFERER:-https://akwam.ss/}")"
+                  if [ -n "$_dl" ]; then URL="$_dl"; else echo "could not resolve a direct link from the page"; fi
+                fi
+                if [ -z "${URL:-}" ]; then
+                  echo "no direct link available: refusing to dispatch slices (they would fail no-url)"
+                  pjstatus fetch failed link_dead "مفيش لينك مباشر للشرائح"
+                  exit 1
+                fi
+                printf '%s\n' "$URL" | _mask
+              fi
               for fi_ in "${!FLEET_R[@]}"; do
                 [ "$SKIP_DISP" = 1 ] && break
                 # detached films: keep the main repo's runners free for merge/publish, slices go to the fleet accounts only
