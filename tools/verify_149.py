@@ -18,6 +18,7 @@ for t in ts:
     try:
         m=open_doc(t["id"],c); ok+=1
         if len(names)<3: names.append(m.get("name",""))
+        print("TITLE", t["id"], "|", m.get("name",""), "|", m.get("type",""), "|", m.get("section",""), "|", (m.get("year","") or ""))
     except Exception as e:
         print("decode fail",t["id"],type(e).__name__)
 print("INDEX titles",len(ts),"decoded",ok,"sample",names)
@@ -30,6 +31,7 @@ for t in ts[:40]:
     eps=j.get("eps") or []
     good=0
     for e in eps:
+        if not e.get("_c"): good+=1; continue   # plaintext entries (cat_episodes_add.mjs) need no key
         try:
             open_doc(e["id"],e["_c"]); good+=1
         except Exception: pass
