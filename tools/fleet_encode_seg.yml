@@ -116,7 +116,7 @@ jobs:
           MID=$(( START + LEN/2 ))
           range_ok() { # $1 url — يفك إطار من منتصف النطاق المطلوب قبل الترميز
             local t; t="$(tls_opt "$1")"
-            ffmpeg -nostdin -v error $t -ss "$MID" -t 2 -i "$1" -frames:v 1 -f null - >/dev/null 2>&1
+            timeout 90 ffmpeg -nostdin -v error $t -rw_timeout 20000000 -ss "$MID" -t 2 -i "$1" -frames:v 1 -f null - >/dev/null 2>&1
           }
           got=0
           for attempt in 1 2 3; do
@@ -154,7 +154,7 @@ jobs:
           TIME=(); if [ "$SEEK" = 1 ]; then TIME=(-ss "$START"); [ "$LEN" -gt 0 ] && TIME+=(-t "$LEN"); fi
           echo "T_SEG_START $(date -u +%H:%M:%S) idx=$IDX start=$START len=$LEN q=$QUALS"
           RX0="$(awk '{s+=$1} END{print s+0}' /sys/class/net/*/statistics/rx_bytes 2>/dev/null)"
-          ffmpeg -nostdin -loglevel error -y "${TIME[@]}" $(tls_opt "$SRC") -i "$SRC" -filter_complex "$FC" "${ARGS[@]}"
+          ffmpeg -nostdin -loglevel error -y "${TIME[@]}" $(tls_opt "$SRC") -rw_timeout 30000000 -i "$SRC" -filter_complex "$FC" "${ARGS[@]}"
           RX1="$(awk '{s+=$1} END{print s+0}' /sys/class/net/*/statistics/rx_bytes 2>/dev/null)"
           echo "T_SEG_BYTES idx=$IDX pulled=$(( (${RX1:-0}-${RX0:-0}) / 1048576 ))MB"
           echo "T_SEG_DONE $(date -u +%H:%M:%S)"
