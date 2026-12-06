@@ -421,7 +421,7 @@ jobs:
               # Adel 17:04: فيلمين بالتوازي كحد أقصى — لو فيه فيلمين عليهم شرائح شغالة، الفيلم ده يستنى دوره (seg_watch بيشغله لما يجي دوره)
               _lf=""; _livemine=""
               for a_ in "${LIVE[@]}"; do _o_="$(ghx "$a_" run list -R "${FLEET_R[$a_]}" -w encode_seg.yml -L 100 --json status,displayTitle -q '[.[]|select(.status!="completed")|(.displayTitle//"")]|.[]' 2>/dev/null || true)"; _lf+="$_o_"$'\n'; _livemine+="$_o_"$'\n'; done
-              LIVEF="$(printf '%s\n' "$_lf" | awk -v v="$VID" '{f=$0; sub("^encode-seg ";"",f); sub(" [0-9]+$";"",f); sub("^v-";"",f)} f!=v && !seen[f]++ {n++} END{print n+0}')"
+              LIVEF="$(printf '%s\n' "$_lf" | awk -v v="$VID" '{f=$0; sub("^encode-seg ","",f); sub(" [0-9]+$","",f); sub("^v-","",f)} f!=v && !seen[f]++ {n++} END{print n+0}')"
               DEFER=0; [ "$LIVEF" -ge 4 ] && DEFER=1   # خطوة واحدة لتحت: 4 أفلام (المصدر بيقطع الاتصال لما أفلام كتير تسحب مع بعض)
               echo "films with live slices: $LIVEF (this film excluded), defer=$DEFER"
               SLICE_ACC=()
