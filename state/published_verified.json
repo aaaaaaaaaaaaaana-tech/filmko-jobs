@@ -1,5 +1,5 @@
 {
- "verified_at": "2026-12-06T01:55:01.165Z",
+ "verified_at": "2026-12-06T02:56:11.685Z",
  "rule": "published = id present in live /cat/index.json OR in Firestore titles. moved.txt is a claim only.",
  "sources": {
   "moved": "ok",
