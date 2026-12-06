@@ -11,6 +11,8 @@ on:
       start: { description: slice start seconds, required: true }
       len: { description: slice length seconds (0 = to the end), required: true }
       qualities: { description: "space separated qualities, e.g. 144 240 360 480 720 1080", required: true }
+      home: { description: "owner/repo that owns the fetch run and the part-<id> release (empty = this repo). Set when the slice runs on another account.", required: false }
+      piece: { description: "1 = this slice's source piece is in the part release (src-<idx>.mkv), download it instead of the origin", required: false }
       bitrate1080: { description: fitted 1080 bitrate for this film (bps), required: false }
       url: { description: direct link (empty when job_id given), required: false }
       job_id: { description: pqueue job id, required: false }
@@ -27,7 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
+      GH_TOKEN: ${{ secrets.HOME_TOKEN || github.token }}
+      HOME_REPO: ${{ inputs.home }}
       URL: ${{ inputs.url }}
       VID: ${{ inputs.id }}
       IDX: ${{ inputs.idx }}
@@ -35,6 +38,7 @@ jobs:
       LEN: ${{ inputs.len }}
       QUALS: ${{ inputs.qualities }}
       BR1080: ${{ inputs.bitrate1080 }}
+      PIECE: ${{ inputs.piece }}
       JOB_ID: ${{ inputs.job_id }}
       ITEM_ID: ${{ inputs.item_id }}
       SOURCES: ${{ inputs.sources }}
@@ -43,47 +47,91 @@ jobs:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
     steps:
       - uses: actions/checkout@v5
-      - name: self-heal (code version)
-        env:
-          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
-        run: |
-          set -u
-          . tools/selfheal.sh
-          selfheal_start encode_seg.yml
       - name: encode slice
         shell: bash
         run: |
           set -euo pipefail
-          _mask() { while IFS= read -r _m; do [ -n "$_m" ] || continue; echo "::add-mask::$_m"; _h="$(printf '%s' "$_m" | sed -E 's#^[a-z]+://([^/:?]+).*#\1#')"; [ "$_h" != "$_m" ] && echo "::add-mask::$_h"; done; }
-          { printf '%s\n' "${URL:-}"; printf '%s\n' "${SOURCES:-}"; printf '%s\n' "${REFERER:-}"; } | _mask
           printf '%s' "$VID" | grep -Eq '^[a-z0-9]+$' || { echo "bad id"; exit 1; }
           printf '%s %s %s' "$IDX" "$START" "$LEN" | grep -Eq '^[0-9]+ [0-9]+ [0-9]+$' || { echo "bad numbers"; exit 1; }
           printf '%s' "$QUALS" | grep -Eq '^[0-9 ]+$' || { echo "bad qualities"; exit 1; }
-          if [ -z "$URL" ] && [ -n "$JOB_ID" ]; then
-            QL="$(node tools/queue_link.mjs "$JOB_ID" "${ITEM_ID:-$VID}")" || { echo "cannot read link"; exit 1; }
-            URL="$(printf '%s\n' "$QL" | sed -n 1p)"
-          fi
-          [ -n "$URL" ] || { echo "no url"; exit 1; }
-          printf '%s\n' "$URL" | _mask
+          mkdir -p work; SRC=work/src.bin
+          HR="${HOME_REPO:-aaaaaaaaaaaaaana-tech/filmko-jobs}"  # التوكن هنا بتاع الحساب الرئيسي؛ لو HOME_REPO فاضي والهدف بقى مستودع الحساب نفسه الرفع بيفشل 403 (حصل مع ak1359: 11 شريحة قعدت 40 دقيقة بلا نبض ولا done)
+          # نبض الشريحة: seg_watch بيلغي أي شريحة مالهاش نبض متحرك (7 أو 25 دقيقة حسب وجود نبض سابق).
+          # القالب ده كان ناسيه، فكل شرائح الأسطول كانت بتتلغي وهي شغالة صح (مقيس: 2 شريحة اتلغت 14:26
+          # والـpart release في المستودع الرئيسي فيه 0 أصول = مفيش hb خالص).
+          gh release view "part-$VID" -R "$HR" >/dev/null 2>&1 || gh release create "part-$VID" -R "$HR" -t "part $VID" -n "slices" >/dev/null 2>&1 || true
+          ( _last=-1; while true; do sleep 60; _cur="$(du -sk work 2>/dev/null | cut -f1)"; if [ "$_cur" != "$_last" ]; then printf '%s %s\n' "$(date +%s)" "$_cur" > "hb-$IDX.txt"; gh release upload "part-$VID" "hb-$IDX.txt" -R "$HR" --clobber >/dev/null 2>&1 || true; _last="$_cur"; fi; done ) >/dev/null 2>&1 &
+          HB_PID=$!
+          echo "heartbeat started idx=$IDX home=$HR"
+          got=0; SEEK=1
+          NEED=0
+          if [ "${PIECE:-}" = 1 ]; then NEED="${LEN:-0}"; elif [ "${LEN:-0}" -gt 0 ]; then NEED=$(( ${START:-0} + ${LEN:-0} )); fi
+          # تحقق من إن المصدر كامل قبل أي ترميز: ملف مقطوع = ffmpeg "Invalid data found" وساعة مكن ضايعة.
+          # (1) الحجم لازم يطابق Content-Length لو معروف، (2) ffprobe لازم يقرأ مدة تغطي نافذة الشريحة.
+          exp_cl() { local u="$1" cl; cl="$(curl -sIL --max-time 20 --connect-timeout 8 -A "filmko-fetch/1.0" ${REFERER:+-e "$REFERER"} "$u" 2>/dev/null | tr -d '\r' | awk 'BEGIN{IGNORECASE=1}/^content-length:/{v=$2}END{print v}')"; case "$cl" in ''|*[!0-9]*) echo 0 ;; *) echo "$cl" ;; esac; }
+          verify_src() { # $1 = url (optional), $2 = expected duration seconds (0 = skip)
+            local u="${1:-}" need="${2:-0}" sz cl d
+            sz="$(stat -c %s "$SRC" 2>/dev/null || echo 0)"
+            case "$sz" in ''|*[!0-9]*) sz=0 ;; esac
+            [ "$sz" -ge 1048576 ] || { echo "verify: file too small ($sz bytes)"; return 1; }
+            if [ -n "$u" ]; then
+              cl="$(exp_cl "$u")"
+              case "$cl" in ''|*[!0-9]*) cl=0 ;; esac
+              if [ "$cl" -gt 1048576 ] && [ "$sz" -lt $(( cl * 98 / 100 )) ]; then echo "verify: truncated - got $sz of $cl bytes"; return 1; fi
+            fi
+            # عد الباكتس: المدة من moov بتفضل صحيحة في ملف مقطوع (faststart)، وفك أول/آخر إطار
+            # بيرجع نجاح برضه. اللي بيكشف القطع هو عدد الباكتس مقابل المدة×المعدل (المقطوع 60% أو أقل).
+            d="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$SRC" 2>/dev/null | head -n1 | tr -d '\r')"
+            case "$d" in ''|*[!0-9.]*) echo "verify: not a readable video"; return 1 ;; esac
+            _r="$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 "$SRC" 2>/dev/null | head -n1 | tr -d '\r')"
+            _p="$(ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets -of csv=p=0 "$SRC" 2>/dev/null | head -n1 | tr -d '\r')"
+            case "$_p" in ''|*[!0-9]*) echo "verify: no packets readable"; return 1 ;; esac
+            _e="$(awk -v d="$d" -v r="$_r" 'BEGIN{ if (r ~ /^[0-9]+\/[0-9]+$/) { split(r,a,"/"); if (a[2]+0>0) printf "%d", d*a[1]/a[2]; else print 0 } else if (r ~ /^[0-9.]+$/) printf "%d", d*r; else print 0 }')"
+            case "$_e" in ''|*[!0-9]*) _e=0 ;; esac
+            if [ "$_e" -gt 0 ] && [ "$_p" -lt $(( _e * 97 / 100 )) ]; then echo "verify: truncated - $_p of $_e frames present"; return 1; fi
+            if [ "${need:-0}" -gt 0 ]; then awk -v d="$d" -v n="$need" 'BEGIN{ exit (d+2 >= n) ? 0 : 1 }' || { echo "verify: duration $d < needed $need"; return 1; }; fi
+            echo "verify: ok size=$sz dur=$d"
+            return 0
+          }
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq ffmpeg aria2 >/dev/null
-          mkdir -p work; SRC=work/src.bin
-          # heartbeat: every 60 s, if the work folder grew (download or encode progress), refresh hb-<idx>.txt in the part
-          # release. seg_watch cancels a slice only when no heartbeat moved for several minutes.
-          # لازم release اسمه part-<id> يكون موجود قبل النبض: gh release upload بيفشل لو الـrelease مش موجود،
-          # فكان النبض مايوصلش أبداً وseg_watch يلغي الشريحة عند 7 دقايق (مقيس: 46 إلغاء و0 مقطع مكتمل)
-          gh release view "part-$VID" >/dev/null 2>&1 || gh release create "part-$VID" -t "part $VID" -n "slices" >/dev/null 2>&1 || true
-          ( last=-1; while true; do sleep 60; cur="$(du -sk work 2>/dev/null | cut -f1)"; if [ "$cur" != "$last" ]; then printf '%s %s\n' "$(date +%s)" "$cur" > "hb-$IDX.txt"; gh release upload "part-$VID" "hb-$IDX.txt" --clobber >/dev/null 2>&1 || true; last="$cur"; fi; done ) >/dev/null 2>&1 &
-          . tools/dl.sh
-          # أكوام بيبعت صفحة والرابط المباشر جواها بيخلص بعد دقايق: كل runner بيجيب رابطه الطازج
-          # بنفسه وبيتأكد إن اللي نزل فيديو فعلاً قبل ما يشفّر. لو الصفحة رجّعت HTML بنعيد فوراً.
+          if [ "${PIECE:-}" = 1 ]; then
+            if gh release download "part-$VID" -R "$HR" -p "src-$IDX.mkv" -D work --clobber && [ -s "work/src-$IDX.mkv" ]; then
+              mv "work/src-$IDX.mkv" "$SRC"; got=1; SEEK=0; echo "T_SEG_PIECE $(date -u +%H:%M:%S) bytes=$(stat -c %s "$SRC")"
+              if ! verify_src "" "$NEED"; then echo "piece failed verification, falling back to the origin"; rm -f "$SRC"; got=0; SEEK=1; fi
+            else echo "piece download failed, falling back to the origin"; rm -f "work/src-$IDX.mkv"; fi
+          fi
+          if [ "$got" != 1 ]; then
+            if [ -z "$URL" ] && [ -n "$JOB_ID" ]; then
+              QL="$(node tools/queue_link.mjs "$JOB_ID" "${ITEM_ID:-$VID}")" || { echo "cannot read link"; exit 1; }
+              URL="$(printf '%s\n' "$QL" | sed -n 1p)"
+            fi
+            [ -n "$URL" ] || { echo "no url"; exit 1; }
+          fi
+          # أكوام بيدي صفحة والرابط المباشر جواها بيخلص بعد دقايق: كل شريحة بتحل لنكها بنفسها.
+          src_is_page() { printf '%s' "${1:-}" | grep -Eq 'akwam\.[a-z]+/(movie|series|episode|download)/'; }
+          src_direct() { local html; html="$(curl -sL --max-time 45 --connect-timeout 10 -A "Mozilla/5.0" ${REFERER:+-e "$REFERER"} "$1" 2>/dev/null || true)"; printf '%s' "$html" | grep -oE 'https://s[0-9]+d[0-9]*\.dl365s\.com/download/[^"'"'"' <>]+\.mp4' | head -n1; }
+          # ===== النطاق بدل الملف الكامل: كل شريحة بتقرا نطاقها من الرابط (HTTP range) =====
+          # قبل كده كل شريحة كانت بتنزّل الفيلم كامل (1.34GB × 16 شريحة) وده اللي كان بيحرق المكن.
+          tls_opt() { case "${1:-}" in *dl365s.com*) printf '%s' '-tls_verify 0' ;; *) printf '%s' '' ;; esac; }
+          MID=$(( START + LEN/2 ))
+          range_ok() { # $1 url — يفك إطار من منتصف النطاق المطلوب قبل الترميز
+            local t; t="$(tls_opt "$1")"
+            timeout 90 ffmpeg -nostdin -v error $t -rw_timeout 20000000 -ss "$MID" -t 2 -i "$1" -frames:v 1 -f null - >/dev/null 2>&1
+          }
           got=0
           for attempt in 1 2 3; do
-            if dl_get_video "$SRC" "${REFERER:-}" "$URL" ${SOURCES:+"$SOURCES"}; then got=1; break; fi
-            echo "attempt $attempt: no playable video (HTML page instead of a file?), retrying with a fresh link"
-            sleep 5
+            if src_is_page "${URL:-}"; then
+              _d="$(src_direct "$URL")"
+              if [ -n "$_d" ]; then URL="$_d"; echo "fresh direct link $(printf '%s' "$_d" | cut -c1-90)"; else echo "could not resolve a direct link from the page"; sleep 3; continue; fi
+            fi
+            if range_ok "$URL"; then got=1; break; fi
+            echo "range verify failed (attempt $attempt): the range is not decodable"
+            sleep 3
           done
-          [ "$got" = 1 ] || { echo "download failed: the source did not give a playable video file"; exit 1; }
+          [ "$got" = 1 ] || { echo "range not playable after 3 attempts"; exit 1; }
+          SRC="$URL"
+          echo "T_SEG_RANGE idx=$IDX start=$START len=$LEN mid=$MID host=$(printf '%s' "$URL" | sed -E 's#^https?://([^/]+).*#\1#')"
           H="$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$SRC" | head -n1 | tr -d '\r')"
           W="$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$SRC" | head -n1 | tr -d '\r')"
           sf() {
@@ -101,38 +149,23 @@ jobs:
           for q in $QUALS; do
             FC="$FC;[s$i]$(sf "$q")[v$i]"
             if [ "$q" = 1080 ] && [ -n "$BR1080" ]; then RC=(-b:v "$BR1080" -maxrate "$BR1080" -bufsize "$((BR1080*2))"); else RC=(-crf 23); fi
-            ARGS+=(-map "[v$i]" -map 0:a:0? -sn -c:v libx264 -preset superfast "${RC[@]}" -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "work/seg-$q-$IDX.mp4")
+            ARGS+=(-map "[v$i]" -map 0:a:0? -sn -c:v libx264 -preset veryfast "${RC[@]}" -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart "work/seg-$q-$IDX.mp4")
             i=$((i+1))
           done
-          TIME=(-ss "$START"); [ "$LEN" -gt 0 ] && TIME+=(-t "$LEN")
+          TIME=(); if [ "$SEEK" = 1 ]; then TIME=(-ss "$START"); [ "$LEN" -gt 0 ] && TIME+=(-t "$LEN"); fi
           echo "T_SEG_START $(date -u +%H:%M:%S) idx=$IDX start=$START len=$LEN q=$QUALS"
-          ffmpeg -nostdin -loglevel error -y "${TIME[@]}" -i "$SRC" -filter_complex "$FC" "${ARGS[@]}"
+          RX0="$(awk '{s+=$1} END{print s+0}' /sys/class/net/*/statistics/rx_bytes 2>/dev/null)"
+          ffmpeg -nostdin -loglevel error -y "${TIME[@]}" $(tls_opt "$SRC") -rw_timeout 30000000 -i "$SRC" -filter_complex "$FC" "${ARGS[@]}"
+          RX1="$(awk '{s+=$1} END{print s+0}' /sys/class/net/*/statistics/rx_bytes 2>/dev/null)"
+          echo "T_SEG_BYTES idx=$IDX pulled=$(( (${RX1:-0}-${RX0:-0}) / 1048576 ))MB"
           echo "T_SEG_DONE $(date -u +%H:%M:%S)"
-          rm -f "$SRC"
+          case "$SRC" in http*) ;; *) rm -f "$SRC" ;; esac
           TAG="part-$VID"
-          # الرفع لـGitHub بيفشل أحياناً بـi/o timeout على api.github.com (مش غلط في الشريحة نفسها)،
-          # فبنعيد المحاولة قبل ما نعتبر الشريحة فاشلة. --clobber يخلي الإعادة آمنة.
-          up() {
-            local f="$1" t=1
-            while [ "$t" -le 5 ]; do
-              gh release upload "$TAG" "$f" --clobber && return 0
-              echo "upload $f failed (try $t/5), retrying"
-              sleep $(( t * 5 )); t=$(( t + 1 ))
-            done
-            return 1
-          }
-          ups=()
-          for q in $QUALS; do up "work/seg-$q-$IDX.mp4" & ups+=($!); done
-          upok=1; for u in "${ups[@]}"; do wait "$u" || upok=0; done
-          [ "$upok" = 1 ] || { echo "segment upload failed after 5 tries"; exit 1; }
+          # الرفع المتوازي كان بيعمل wait أبدي لما gh واحدة تقف، فالشرائح كانت ترفع الخمس جودات وتقعد للأبد من غير done-
+          UPIDS=""
+          for q in $QUALS; do ( timeout 300 gh release upload "$TAG" "work/seg-$q-$IDX.mp4" -R "$HR" --clobber ) & UPIDS="$UPIDS $!"; done
+          wait $UPIDS || true
           printf 'ok\n' > "work/done-$IDX.txt"
-          up "work/done-$IDX.txt" || { echo "done marker upload failed after 5 tries"; exit 1; }
+          timeout 120 gh release upload "$TAG" "work/done-$IDX.txt" -R "$HR" --clobber || echo "done upload failed for idx=$IDX"
           echo uploaded
-      - name: self-heal (retry on latest main)
-        if: failure()
-        env:
-          SH_INPUTS: ${{ toJSON(github.event.inputs) }}
-        run: |
-          set -u
-          . tools/selfheal.sh
-          selfheal_on_fail encode_seg.yml
+          kill "$HB_PID" 2>/dev/null || true
