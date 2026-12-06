@@ -4128,18 +4128,6 @@
 "src": "as"
 },
 {
-"id": "ak76c3d6b740",
-"name": "The Lowdown",
-"year": "2025",
-"type": "series",
-"section": "fo_series",
-"tmdb": 273247,
-"poster": "https://image.tmdb.org/t/p/w500/jgfHT7oLJtBDlRABiTTEp2AEret.jpg",
-"story": "يتابع المسلسل مغامرات الصحفي المواطن لي رايبون، الذي يصف نفسه بأنه «مؤرخ الحقيقة» في تولسا، ويقوده هوسه بكشف الحقائق إلى المتاعب باستمرار.",
-"page": "https://akwam.ss/series/5867/the-lowdown-الموسم-الثاني",
-"src": "fs"
-},
-{
 "id": "ak21a1ad2bd2",
 "name": "St. Denis Medical",
 "year": "2024",
@@ -4281,30 +4269,6 @@
 "poster": "https://image.tmdb.org/t/p/w500/eYn69s57zZwF1pA1tgfelhgAva4.jpg",
 "story": "بعد الاستيلاء على أموال باصطوف، يترك محجوبة والطبري وراءهما حياة التسول ليدخلوا عالم \"الأغنياء الجدد\". تنقلب حياتهم رأسًا على عقب في فيلم كوميدي ساخر حيث يحاولون التكيف مع الرفاهية بطرقهم الواقعية القديمة، مما يقودهم إلى مغامرات مضحكة ومواقف غير متوقعة.",
 "page": "https://akwam.ss/series/5434/يوميات-محجوبة-والتبارية",
-"src": "as"
-},
-{
-"id": "akb325d36d08",
-"name": "سيدو وحورية",
-"year": "2026",
-"type": "series",
-"section": "ar_series",
-"tmdb": 334557,
-"poster": "https://image.tmdb.org/t/p/w500/m3T7s4KkbB7RWo3nXkQ2NQevW1W.jpg",
-"story": "يقرر سيدو التكفل بحفيدته حورية بعد وفاة أمها المفاجئة. في فصلهما الجديد معا، يضطر كلاهما للاعتماد على بعضهما للتعافي من الفقد، ومن شبح يطل بظله القاتم من الماضي.",
-"page": "https://akwam.ss/series/5847/سيدو-وحورية",
-"src": "as"
-},
-{
-"id": "ak997d5bae16",
-"name": "خمسين خمسين",
-"year": "2026",
-"type": "series",
-"section": "ar_series",
-"tmdb": 293991,
-"poster": "https://image.tmdb.org/t/p/w500/kqafxAeXY5TTrYHh9rUHO4ju3rN.jpg",
-"story": "تدور الأحداث حول (رانيا)، المحامية المتفانية التي تنقلب حياتها رأسًا على عقب بعد اختفاء زوجها فجأةً، لتتحول إلى امرأة قوية تسعى للانتقام واستعادة حياتها بطرقها الخاصة بالتعاون مع ابنها.",
-"page": "https://akwam.ss/series/5743/خمسين-خمسين",
 "src": "as"
 },
 {
@@ -4764,42 +4728,6 @@
 "src": "as"
 },
 {
-"id": "ak12eff229c7",
-"name": "9-1-1: Nashville",
-"year": "2025",
-"type": "series",
-"section": "fo_series",
-"tmdb": 284838,
-"poster": "https://image.tmdb.org/t/p/w500/63JFLM8L8H1Jlp62kZGPvSKc50j.jpg",
-"story": "اتبع المستجيبين الأوائل الأبطال، بالإضافة إلى ملحمة عائلاتهم المليئة بالقوة والسحر، في واحدة من أكثر مدن أمريكا تنوعًا وديناميكية: ناشفيل، تينيسي.",
-"page": "https://akwam.ss/series/5871/9-1-1-nashville-الموسم-الثاني",
-"src": "fs"
-},
-{
-"id": "ak194508af12",
-"name": "Animal Control",
-"year": "2023",
-"type": "series",
-"section": "fo_series",
-"tmdb": 214162,
-"poster": "https://image.tmdb.org/t/p/w500/h2dXm0CXMkycA9LrZbXMUD8SuTL.jpg",
-"story": "تتعقد حياة مجموعة من العاملين المحليين في مجال مراقبة الحيوانات بسبب حقيقة أن الحيوانات بسيطة، لكن البشر ليسوا كذلك. يقود الطاقم فرانك، ضابط مراقبة الحيوانات غريب الأطوار، الذي ربما لم يذهب إلى الكلية ولكنه لا يزال الشخص الأكثر قراءة في الغرفة. في حياته الماضية كشرطي، حاول \"فرانك\" كشف الفساد في قسمه، لكن جهوده أدت إلى طرده، مما جعله ساخرًا وبخيلًا. على الرغم من مظهره الخارجي القاسي، إلا أنه يتمتع بقدرة خارقة تقريبًا على فهم الحيوانات.",
-"page": "https://akwam.ss/series/5798/animal-control-الموسم-الخامس",
-"src": "fs"
-},
-{
-"id": "ak37a3c9766d",
-"name": "Cupertino",
-"year": "2026",
-"type": "series",
-"section": "fo_series",
-"tmdb": 303630,
-"poster": "https://image.tmdb.org/t/p/w500/70AhJpOqU2oKyQF2paJA764CSje.jpg",
-"story": "يواجه محامٍ مشاكس عملاقًا تكنولوجيًا قويًا في معركة قانونية عالية المخاطر، ويتنقل في عالم وادي السيليكون القاسي بينما يناضل من أجل العدالة وحقوق الرجل الصغير.",
-"page": "https://akwam.ss/series/5842/cupertino",
-"src": "fs"
-},
-{
 "id": "ake7214f6322",
 "name": "14TH",
 "year": "2026",
@@ -4965,6 +4893,30 @@
 "poster": "https://image.tmdb.org/t/p/w500/4nSCTRRvZ0nJrQT0a4MjtTsUDVS.jpg",
 "story": "مستوحى من أحداث حقيقية، مُهمة المحقق چون نيكسون للعثور على صدام حسين، في رحلة تمتد من المطاردة إلى ما بعدها.",
 "page": "https://akwam.ss/series/5711/الهدف",
+"src": "as"
+},
+{
+"id": "akb325d36d08",
+"name": "سيدو وحورية",
+"year": "2026",
+"type": "series",
+"section": "ar_series",
+"tmdb": 334557,
+"poster": "https://image.tmdb.org/t/p/w500/m3T7s4KkbB7RWo3nXkQ2NQevW1W.jpg",
+"story": "يقرر سيدو التكفل بحفيدته حورية بعد وفاة أمها المفاجئة. في فصلهما الجديد معا، يضطر كلاهما للاعتماد على بعضهما للتعافي من الفقد، ومن شبح يطل بظله القاتم من الماضي.",
+"page": "https://akwam.ss/series/5847/سيدو-وحورية",
+"src": "as"
+},
+{
+"id": "ak997d5bae16",
+"name": "خمسين خمسين",
+"year": "2026",
+"type": "series",
+"section": "ar_series",
+"tmdb": 293991,
+"poster": "https://image.tmdb.org/t/p/w500/kqafxAeXY5TTrYHh9rUHO4ju3rN.jpg",
+"story": "تدور الأحداث حول (رانيا)، المحامية المتفانية التي تنقلب حياتها رأسًا على عقب بعد اختفاء زوجها فجأةً، لتتحول إلى امرأة قوية تسعى للانتقام واستعادة حياتها بطرقها الخاصة بالتعاون مع ابنها.",
+"page": "https://akwam.ss/series/5743/خمسين-خمسين",
 "src": "as"
 },
 {
@@ -5385,6 +5337,54 @@
 "poster": "https://image.tmdb.org/t/p/w500/6njUqsd3By2mJsdZm1P0moPLzs3.jpg",
 "story": "برنامج تليفزيوني يستعرض تجارب التوتر العالي، لضباط الشرطة والمساعدين الطبيين، ورجال الإطفاء الذين يعيشون أكثر المخاوف والمخاطر الحرجة أثناء ممارسة وظيفتهم، حيث يجب على هؤلاء المستجيبين لحالات الطواريء أن يوازنوا بين واجبهم بإنقاذ البشر وتعاملاتهم في حياتهم الخاصة.",
 "page": "https://akwam.ss/series/5872/9-1-1-الموسم-العاشر",
+"src": "fs"
+},
+{
+"id": "ak12eff229c7",
+"name": "9-1-1: Nashville",
+"year": "2025",
+"type": "series",
+"section": "fo_series",
+"tmdb": 284838,
+"poster": "https://image.tmdb.org/t/p/w500/63JFLM8L8H1Jlp62kZGPvSKc50j.jpg",
+"story": "تابع المستجيبين الأوائل الأبطال، بالإضافة إلى ملحمة عائلاتهم المليئة بالقوة والسحر، في واحدة من أكثر مدن أمريكا تنوعًا وديناميكية: ناشفيل، تينيسي.",
+"page": "https://akwam.ss/series/5871/9-1-1-nashville-الموسم-الثاني",
+"src": "fs"
+},
+{
+"id": "ak194508af12",
+"name": "Animal Control",
+"year": "2023",
+"type": "series",
+"section": "fo_series",
+"tmdb": 214162,
+"poster": "https://image.tmdb.org/t/p/w500/h2dXm0CXMkycA9LrZbXMUD8SuTL.jpg",
+"story": "تتعقد حياة مجموعة من العاملين المحليين في مجال مراقبة الحيوانات بسبب حقيقة أن الحيوانات بسيطة، لكن البشر ليسوا كذلك. يقود الطاقم فرانك، ضابط مراقبة الحيوانات غريب الأطوار، الذي ربما لم يذهب إلى الكلية ولكنه لا يزال الشخص الأكثر قراءة في الغرفة. في حياته الماضية كشرطي، حاول \"فرانك\" كشف الفساد في قسمه، لكن جهوده أدت إلى طرده، مما جعله ساخرًا وبخيلًا. على الرغم من مظهره الخارجي القاسي، إلا أنه يتمتع بقدرة خارقة تقريبًا على فهم الحيوانات.",
+"page": "https://akwam.ss/series/5798/animal-control-الموسم-الخامس",
+"src": "fs"
+},
+{
+"id": "ak37a3c9766d",
+"name": "Cupertino",
+"year": "2026",
+"type": "series",
+"section": "fo_series",
+"tmdb": 303630,
+"poster": "https://image.tmdb.org/t/p/w500/70AhJpOqU2oKyQF2paJA764CSje.jpg",
+"story": "يواجه محامٍ مشاكس عملاقًا تكنولوجيًا قويًا في معركة قانونية عالية المخاطر، ويتنقل في عالم وادي السيليكون القاسي بينما يناضل من أجل العدالة وحقوق الرجل الصغير.",
+"page": "https://akwam.ss/series/5842/cupertino",
+"src": "fs"
+},
+{
+"id": "ak76c3d6b740",
+"name": "The Lowdown",
+"year": "2025",
+"type": "series",
+"section": "fo_series",
+"tmdb": 273247,
+"poster": "https://image.tmdb.org/t/p/w500/jgfHT7oLJtBDlRABiTTEp2AEret.jpg",
+"story": "يتابع المسلسل مغامرات الصحفي المواطن لي رايبون، الذي يصف نفسه بأنه «مؤرخ الحقيقة» في تولسا، ويقوده هوسه بكشف الحقائق إلى المتاعب باستمرار.",
+"page": "https://akwam.ss/series/5867/the-lowdown-الموسم-الثاني",
 "src": "fs"
 }
 ]
