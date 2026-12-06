@@ -61,6 +61,7 @@ jobs:
           # والـpart release في المستودع الرئيسي فيه 0 أصول = مفيش hb خالص).
           gh release view "part-$VID" -R "$HR" >/dev/null 2>&1 || gh release create "part-$VID" -R "$HR" -t "part $VID" -n "slices" >/dev/null 2>&1 || true
           ( _last=-1; while true; do sleep 60; _cur="$(du -sk work 2>/dev/null | cut -f1)"; if [ "$_cur" != "$_last" ]; then printf '%s %s\n' "$(date +%s)" "$_cur" > "hb-$IDX.txt"; gh release upload "part-$VID" "hb-$IDX.txt" -R "$HR" --clobber >/dev/null 2>&1 || true; _last="$_cur"; fi; done ) >/dev/null 2>&1 &
+          HB_PID=$!
           echo "heartbeat started idx=$IDX home=$HR"
           got=0; SEEK=1
           NEED=0
@@ -161,8 +162,10 @@ jobs:
           case "$SRC" in http*) ;; *) rm -f "$SRC" ;; esac
           TAG="part-$VID"
           # الرفع المتوازي كان بيعمل wait أبدي لما gh واحدة تقف، فالشرائح كانت ترفع الخمس جودات وتقعد للأبد من غير done-
-          for q in $QUALS; do ( timeout 300 gh release upload "$TAG" "work/seg-$q-$IDX.mp4" -R "$HR" --clobber ) & done
-          wait
+          UPIDS=""
+          for q in $QUALS; do ( timeout 300 gh release upload "$TAG" "work/seg-$q-$IDX.mp4" -R "$HR" --clobber ) & UPIDS="$UPIDS $!"; done
+          wait $UPIDS || true
           printf 'ok\n' > "work/done-$IDX.txt"
           timeout 120 gh release upload "$TAG" "work/done-$IDX.txt" -R "$HR" --clobber || echo "done upload failed for idx=$IDX"
           echo uploaded
+          kill "$HB_PID" 2>/dev/null || true
